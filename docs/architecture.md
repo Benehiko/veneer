@@ -68,6 +68,8 @@ of the launch tests. `execute` spawns the result and logs it.
 | `data/compat.tsv` | compatibility rules, each with its source |
 | `data/optiscaler.tsv` | OptiScaler releases Veneer will install, with their SHA-256 |
 | `data/translators.tsv` | DXVK and VKD3D-Proton releases Veneer will install, with their SHA-256 |
+| `patches/dxvk/`, `patches/vkd3d-proton/` | Veneer's changes to DXVK and VKD3D-Proton for Venus on MoltenVK; see [translators.md](translators.md) |
+| `tools/build-translators.sh` | builds the patched releases (`make translators`) |
 | `data/veneer.desktop`, `data/veneer.svg` | the desktop entry and icon |
 | `data/veneer.png` | the icon at 256 px, embedded as the window icon; `make icon` renders it from the SVG |
 

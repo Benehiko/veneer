@@ -1,0 +1,22 @@
+From: Veneer <veneer@users.noreply.github.com>
+Subject: Treat transform feedback queries as optional
+
+MoltenVK offers transform feedback without its queries. vkd3d-proton
+refused such a device; disable stream output instead, which most
+D3D12 games never use.
+---
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index 63a82c3..9c2183e 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -3170,8 +3170,8 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+ 
+     if (!physical_device_info->xfb_properties.transformFeedbackQueries)
+     {
+-        ERR("Lacking support for transform feedback.\n");
+-        return E_INVALIDARG;
++        WARN("Lacking support for transform feedback queries, disabling stream output.\n");
++        vulkan_info->EXT_transform_feedback = false;
+     }
+ 
+     single_storage_texel =

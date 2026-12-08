@@ -1,0 +1,28 @@
+From: Veneer <veneer@users.noreply.github.com>
+Subject: Allow coarse texel buffer alignment without descriptor buffers
+
+MoltenVK reports no single-texel alignment for texel buffers. Without
+descriptor buffers, typed views go through the typed offset buffer,
+which quantizes view offsets to large power-of-two element counts, so
+the device's texel buffer alignment suffices there. Refuse the device
+only when descriptor buffers are in use.
+---
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index 63a82c3..9c2183e 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -3185,8 +3185,12 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+ 
+     if (!single_storage_texel || !single_uniform_texel)
+     {
+-        ERR("Lacking support for single texel alignment.\n");
+-        return E_INVALIDARG;
++        if (vulkan_info->EXT_descriptor_buffer)
++        {
++            ERR("Lacking support for single texel alignment.\n");
++            return E_INVALIDARG;
++        }
++        WARN("Lacking support for single texel alignment, relying on the typed offset buffer.\n");
+     }
+ 
+     /* Disable unused Vulkan features. The following features need to remain enabled

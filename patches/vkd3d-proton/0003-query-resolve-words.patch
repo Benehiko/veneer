@@ -1,0 +1,49 @@
+From: Veneer <veneer@users.noreply.github.com>
+Subject: Read query map entries as plain words
+
+Under robust buffer access, SPIRV-Cross wraps each load in a bounds
+check whose out-of-range value, T(0), is not valid MSL when T is a
+struct, so MoltenVK fails to compile the query resolve shader. Loading
+the three words of each entry separately avoids the struct load.
+---
+diff --git a/libs/vkd3d/shaders/cs_resolve_query.comp b/libs/vkd3d/shaders/cs_resolve_query.comp
+index d684fd3..4ca52c7 100644
+--- a/libs/vkd3d/shaders/cs_resolve_query.comp
++++ b/libs/vkd3d/shaders/cs_resolve_query.comp
+@@ -24,9 +24,17 @@ struct query_map_entry_t {
+ 
+ layout(std430, buffer_reference, buffer_reference_align = 4)
+ readonly buffer query_map_t {
+-  query_map_entry_t entries[];
++  uint words[];
+ };
+ 
++query_map_entry_t load_entry(query_map_t map, uint index) {
++  query_map_entry_t entry;
++  entry.dst_index = map.words[3u * index + 0u];
++  entry.src_index = map.words[3u * index + 1u];
++  entry.next = map.words[3u * index + 2u];
++  return entry;
++}
++
+ layout(push_constant)
+ uniform u_info_t {
+   dst_queries_t dst_buffer;
+@@ -50,7 +58,7 @@ void main() {
+ 
+   // The query map is an array of linked lists, with the
+   // first query_count entries guaranteed to be list heads
+-  query_map_entry_t entry = query_map.entries[thread_id];
++  query_map_entry_t entry = load_entry(query_map, thread_id);
+   uvec2 dst_data[c_field_count];
+ 
+   // By copying the first query we get the reset for free
+@@ -59,7 +67,7 @@ void main() {
+ 
+   // Accumulate data from additional queries
+   while (entry.next != ~0u) {
+-    entry = query_map.entries[entry.next];
++    entry = load_entry(query_map, entry.next);
+ 
+     for (uint i = 0; i < c_field_count; i++)
+       dst_data[i] = uadd64(dst_data[i], src_buffer.queries[c_field_count * entry.src_index + i]);

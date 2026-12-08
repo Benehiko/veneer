@@ -1,0 +1,64 @@
+From: Veneer <veneer@users.noreply.github.com>
+Subject: Fall back to depth clamp without VK_EXT_depth_clip_enable
+
+MoltenVK does not expose VK_EXT_depth_clip_enable, and DXVK refuses to
+create a device without it. Disabling depth clamp is not equivalent to
+D3D's depth clip, but it is the closest such a device can get, and lets
+D3D10 and D3D11 games run on Venus over MoltenVK.
+---
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+index 63d89d9..f2a5674 100644
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -929,7 +929,7 @@ namespace dxvk {
+       ENABLE_EXT_FEATURE(extCustomBorderColor, customBorderColorWithoutFormat, false),
+ 
+       /* Depth clip matches D3D semantics where depth clamp does not */
+-      ENABLE_EXT_FEATURE(extDepthClipEnable, depthClipEnable, true),
++      ENABLE_EXT_FEATURE(extDepthClipEnable, depthClipEnable, false),
+ 
+       /* Controls depth bias behaviour with emulated depth formats */
+       ENABLE_EXT_FEATURE(extDepthBiasControl, depthBiasControl, false),
+diff --git a/src/dxvk/dxvk_graphics.cpp b/src/dxvk/dxvk_graphics.cpp
+index 2c5334d..2be4d40 100644
+--- a/src/dxvk/dxvk_graphics.cpp
++++ b/src/dxvk/dxvk_graphics.cpp
+@@ -586,10 +586,15 @@ namespace dxvk {
+     rsInfo.polygonMode              = state.rs.polygonMode();
+     rsInfo.lineWidth                = 1.0f;
+ 
+-    // Set up depth clip state. Require depth clip support,
+-    // this is *not* equivalent to disabling depth clamp.
+-    rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
+-    rsDepthClipInfo.depthClipEnable = state.rs.depthClipEnable();
++    // Set up depth clip state. Disabling depth clamp is *not*
++    // equivalent, but is the closest a device without
++    // VK_EXT_depth_clip_enable can get.
++    if (device->features().extDepthClipEnable.depthClipEnable) {
++      rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
++      rsDepthClipInfo.depthClipEnable = state.rs.depthClipEnable();
++    } else {
++      rsInfo.depthClampEnable = !state.rs.depthClipEnable();
++    }
+ 
+     // Set up conservative rasterization if requested by the application.
+     if (state.rs.conservativeMode() != VK_CONSERVATIVE_RASTERIZATION_MODE_DISABLED_EXT) {
+diff --git a/src/dxvk/dxvk_shader.cpp b/src/dxvk/dxvk_shader.cpp
+index 8f6261b..06e25de 100644
+--- a/src/dxvk/dxvk_shader.cpp
++++ b/src/dxvk/dxvk_shader.cpp
+@@ -402,8 +402,12 @@ namespace dxvk {
+ 
+     // Only use the fixed depth clip state if we can't make it dynamic
+     if (!m_device->features().extExtendedDynamicState3.extendedDynamicState3DepthClipEnable) {
+-      rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
+-      rsDepthClipInfo.depthClipEnable = VK_TRUE;
++      if (m_device->features().extDepthClipEnable.depthClipEnable) {
++        rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
++        rsDepthClipInfo.depthClipEnable = VK_TRUE;
++      } else {
++        rsInfo.depthClampEnable = VK_FALSE;
++      }
+     }
+ 
+     // Only the view mask is used as input, and since we do not use MultiView, it is always 0
