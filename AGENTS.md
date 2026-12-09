@@ -30,6 +30,13 @@ with its source.
 Write no Python and run no Python while developing Veneer. Use Zig, shell,
 or the tools the build already provides.
 
+One exception: third-party libraries whose upstream build requires Meson.
+DXVK and VKD3D-Proton build with Meson, which is written in Python, and
+DXVK's libdisplay-info generates code with a Python script. `make
+translators` runs those upstream builds inside `nix develop .#translators`,
+the only shell that carries Python. Veneer's own code, tools and default
+shell stay free of it.
+
 ## 5. No code comments
 
 Do not write code comments. Explain a change in its commit message. Two

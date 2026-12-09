@@ -1,4 +1,4 @@
-.PHONY: hooks build test fmt run icon install uninstall tag release release-host publish clean prune-cache site serve
+.PHONY: hooks build test fmt run icon install uninstall tag release release-host publish translators clean prune-cache site serve
 
 hooks:
 	git config core.hooksPath .githooks
@@ -231,6 +231,9 @@ site:
 
 serve: site
 	@$(PAGEFIND) --site $(SITE) --output-subdir pagefind --quiet --serve
+
+translators:
+	bash tools/build-translators.sh $(DIST)/translators
 
 clean:
 	rm -rf .zig-cache zig-out $(DIST) $(SITE)

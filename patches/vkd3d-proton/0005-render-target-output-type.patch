@@ -1,0 +1,100 @@
+From: Veneer <veneer@users.noreply.github.com>
+Subject: Give pixel shader outputs the render target's base type
+
+D3D12 lets a pixel shader write a float to an integer render target, or
+the reverse. The result is undefined, and GPUs store the raw bits.
+Metal refuses to build such a pipeline ("output of type float4 is not
+compatible with a MTLPixelFormatR16Uint color attachment"), so through
+MoltenVK the draw never happens. Onimusha: Way of the Sword hits this
+in a copy shader.
+
+vkd3d-proton now passes each render target's base type (float, uint or
+sint) to dxil-spirv in bits 8 and 9 of its output swizzle. dxil-spirv
+declares a 32-bit SV_Target output with that type and bitcasts each
+store, which keeps the bits the GPU would have written.
+---
+diff --git a/libs/vkd3d/state.c b/libs/vkd3d/state.c
+index 8a552e2..342e554 100644
+--- a/libs/vkd3d/state.c
++++ b/libs/vkd3d/state.c
+@@ -5507,6 +5507,12 @@ static HRESULT d3d12_pipeline_state_init_graphics_create_info(struct d3d12_pipel
+                     FIXME_ONCE("Attempting to render to typeless format #%x.\n", desc->rtv_formats.RTFormats[i]);
+ 
+                 graphics->cached_desc.ps_output_swizzle[i] = vkd3d_get_rt_format_swizzle(format);
++                if (format->type == VKD3D_FORMAT_TYPE_UINT)
++                    graphics->cached_desc.ps_output_swizzle[i] |= 2u << 8;
++                else if (format->type == VKD3D_FORMAT_TYPE_SINT)
++                    graphics->cached_desc.ps_output_swizzle[i] |= 3u << 8;
++                else if (format->type == VKD3D_FORMAT_TYPE_OTHER)
++                    graphics->cached_desc.ps_output_swizzle[i] |= 1u << 8;
+                 graphics->rtv_formats[i] = format->vk_format;
+                 graphics->rtv_active_mask |= 1u << i;
+             }
+diff --git a/subprojects/dxil-spirv/dxil_converter.cpp b/subprojects/dxil-spirv/dxil_converter.cpp
+index 4d84763..455b91f 100644
+--- a/subprojects/dxil-spirv/dxil_converter.cpp
++++ b/subprojects/dxil-spirv/dxil_converter.cpp
+@@ -5106,9 +5106,28 @@ bool Converter::Impl::emit_stage_output_variables()
+ 			variable_name += dxil_spv::to_string(semantic_index);
+ 		}
+ 
++		DXIL::ComponentType rt_override_type = DXIL::ComponentType::Invalid;
++		if (execution_model == spv::ExecutionModelFragment && system_value == DXIL::Semantic::Target &&
++		    !options.dual_source_blending && rows == 1 && start_row < options.output_swizzles.size() &&
++		    (effective_element_type == DXIL::ComponentType::F32 ||
++		     effective_element_type == DXIL::ComponentType::U32 ||
++		     effective_element_type == DXIL::ComponentType::I32))
++		{
++			static const DXIL::ComponentType rt_types[4] = {
++				DXIL::ComponentType::Invalid, DXIL::ComponentType::F32,
++				DXIL::ComponentType::U32, DXIL::ComponentType::I32,
++			};
++			auto rt_type = rt_types[(options.output_swizzles[start_row] >> 8u) & 3u];
++			if (rt_type != DXIL::ComponentType::Invalid && rt_type != effective_element_type)
++			{
++				rt_override_type = rt_type;
++				type_id = get_type_id(rt_type, rows, cols);
++			}
++		}
++
+ 		spv::Id variable_id = create_variable(
+ 			masked_output ? spv::StorageClassPrivate : spv::StorageClassOutput, type_id, variable_name.c_str());
+-		output_elements_meta[element_id] = { variable_id, actual_element_type, 0, system_value };
++		output_elements_meta[element_id] = { variable_id, actual_element_type, 0, system_value, rt_override_type };
+ 
+ 		if (effective_element_type != actual_element_type && component_type_is_16bit(actual_element_type))
+ 			builder.addDecoration(variable_id, spv::DecorationRelaxedPrecision);
+diff --git a/subprojects/dxil-spirv/opcodes/converter_impl.hpp b/subprojects/dxil-spirv/opcodes/converter_impl.hpp
+index 33d172a..722576f 100644
+--- a/subprojects/dxil-spirv/opcodes/converter_impl.hpp
++++ b/subprojects/dxil-spirv/opcodes/converter_impl.hpp
+@@ -612,6 +612,7 @@ struct Converter::Impl
+ 		DXIL::ComponentType component_type;
+ 		unsigned semantic_offset;
+ 		DXIL::Semantic semantic;
++		DXIL::ComponentType rt_override_type = DXIL::ComponentType::Invalid;
+ 	};
+ 
+ 	struct ElementPatchMeta : ElementMeta
+diff --git a/subprojects/dxil-spirv/opcodes/dxil/dxil_resources.cpp b/subprojects/dxil-spirv/opcodes/dxil/dxil_resources.cpp
+index 4e5ef56..7910046 100644
+--- a/subprojects/dxil-spirv/opcodes/dxil/dxil_resources.cpp
++++ b/subprojects/dxil-spirv/opcodes/dxil/dxil_resources.cpp
+@@ -541,7 +541,16 @@ bool emit_store_output_instruction(Converter::Impl &impl, const llvm::CallInst *
+ 	if (!arrayed_output)
+ 		op->flags |= Operation::StageOutputWriteAnalysis;
+ 
+-	op->add_ids({ ptr_id, impl.fixup_store_type_io(meta.component_type, 1, store_value) });
++	store_value = impl.fixup_store_type_io(meta.component_type, 1, store_value);
++	if (meta.rt_override_type != DXIL::ComponentType::Invalid)
++	{
++		auto *cast = impl.allocate(spv::OpBitcast, impl.get_type_id(meta.rt_override_type, 1, 1));
++		cast->add_id(store_value);
++		impl.add(cast);
++		store_value = cast->id;
++	}
++
++	op->add_ids({ ptr_id, store_value });
+ 	impl.add(op);
+ 	return true;
+ }
