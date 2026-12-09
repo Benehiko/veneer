@@ -14,6 +14,9 @@ its header:
 | `vkd3d-proton/0002-coarse-texel-alignment` | Without descriptor buffers, a device without single-texel alignment is accepted |
 | `vkd3d-proton/0003-query-resolve-words` | The query resolve shader loads plain words, which MoltenVK compiles |
 | `vkd3d-proton/0004-decompression-count-array` | The NV decompression shaders store their region count as an array, which MoltenVK compiles |
+| `vkd3d-proton/0005-render-target-output-type` | A pixel shader output takes its render target's base type, which Metal requires |
+| `vkd3d-proton/0006-sparse-buffer-without-address` | A sparse buffer the driver gives no address becomes a committed buffer instead of failing |
+| `vkd3d-proton/0007-unpack-1010102-vertex-input` | A 10:10:10:2 integer vertex input, which Metal cannot fetch, is read as one word and unpacked in the shader |
 
 The patches apply to the releases pinned in `data/translators.tsv`.
 

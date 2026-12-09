@@ -7,6 +7,11 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- Veneer installs VKD3D-Proton 3.2 instead of 3.0.1.
+- The VKD3D-Proton build for Venus on MoltenVK handles pixel shaders
+  that write to integer render targets, sparse buffers, and 10:10:10:2
+  integer vertex inputs. Recent Capcom RE Engine games, such as
+  Onimusha: Way of the Sword, use all three.
 - The menu entry starts Veneer even when `~/.local/bin` is not on the
   desktop's `PATH`. Install a release with the new `install.sh`, which
   also rebuilds a stale icon cache, or with `make install`.
