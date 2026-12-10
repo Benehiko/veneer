@@ -71,27 +71,8 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(injector);
 
-    const shim_arches = [_]struct { arch: std.Target.Cpu.Arch, dir: []const u8 }{
-        .{ .arch = .x86_64, .dir = "x86_64" },
-        .{ .arch = .x86, .dir = "i386" },
-    };
-    for (shim_arches) |s| {
-        const shim = b.addLibrary(.{
-            .name = "veneer-localfs",
-            .linkage = .dynamic,
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("src/localfs/shim.zig"),
-                .target = b.resolveTargetQuery(.{ .cpu_arch = s.arch, .os_tag = .linux, .abi = .gnu }),
-                .optimize = optimize,
-                .link_libc = true,
-                .strip = optimize != .debug,
-            }),
-        });
-        const install_shim = b.addInstallArtifact(shim, .{
-            .dest_dir = .{ .override = .{ .custom = b.fmt("lib/veneer/{s}", .{s.dir}) } },
-        });
-        b.getInstallStep().dependOn(&install_shim.step);
-    }
+    addShim(b, optimize, "veneer-localfs", "src/localfs/shim.zig", &.{ .x86_64, .x86 });
+    addShim(b, optimize, "veneer-venus", "src/venus/shim.zig", &.{ .x86_64, .x86, .aarch64 });
 
     const run = b.addRunArtifact(exe);
     run.step.dependOn(b.getInstallStep());
@@ -149,4 +130,28 @@ fn describeVersion(b: *std.Build) []const u8 {
     };
     const trimmed = std.mem.trim(u8, out, " \t\r\n");
     return if (trimmed.len == 0) "unknown" else b.dupe(trimmed);
+}
+
+fn addShim(b: *std.Build, optimize: std.builtin.OptimizeMode, name: []const u8, source: []const u8, arches: []const std.Target.Cpu.Arch) void {
+    for (arches) |arch| {
+        const shim = b.addLibrary(.{
+            .name = name,
+            .linkage = .dynamic,
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(source),
+                .target = b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .linux, .abi = .gnu }),
+                .optimize = optimize,
+                .link_libc = true,
+                .strip = optimize != .debug,
+            }),
+        });
+        const dir = switch (arch) {
+            .x86 => "i386",
+            else => @tagName(arch),
+        };
+        const install = b.addInstallArtifact(shim, .{
+            .dest_dir = .{ .override = .{ .custom = b.fmt("lib/veneer/{s}", .{dir}) } },
+        });
+        b.getInstallStep().dependOn(&install.step);
+    }
 }

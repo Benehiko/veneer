@@ -60,6 +60,9 @@ of the launch tests. `execute` spawns the result and logs it.
 | `src/hooks/anticheat.zig` | EasyAntiCheat and BattlEye detection |
 | `src/hooks/localfs.zig` | finding a prefix on a network filesystem, and preloading the shim for it |
 | `src/localfs/` | `libveneer-localfs.so`, which shows Wine a network filesystem as a local one |
+| `src/hooks/preload.zig` | the per-architecture shim libraries beside `veneer`, and merging them into `LD_PRELOAD` |
+| `src/hooks/venus.zig` | detecting a Venus guest, and its shim and Vulkan thunk hooks |
+| `src/venus/` | `libveneer-venus.so`, which makes the Venus driver's mutexes spin before they sleep |
 | `src/launch/ea_app.zig` | the EA app setup an EA launcher URL needs, from the game's install script |
 | `src/optiscaler/` | pinned releases, download and checksum, unpacking with the host's `bsdtar`, `7zz` or `7z` |
 | `src/inject/` | `veneer-inject.exe` and the variables it reads |
@@ -85,6 +88,7 @@ Nothing goes in a game's install.
 | `$XDG_DATA_HOME/veneer/prefixes/<id>` | Wine prefixes for games Steam does not own |
 | `$XDG_DATA_HOME/veneer/translators/<name>-<tag>` | unpacked DXVK and VKD3D-Proton releases |
 | `$XDG_DATA_HOME/veneer/overlay/<id>/{upper,work}` | each game's overlay layer |
+| `$XDG_DATA_HOME/veneer/fex-vulkan-thunk.json` | the FEX config that turns on the Vulkan thunk in a Venus guest |
 | `$XDG_CACHE_HOME/veneer/library.zon` | the last library scan |
 | `$XDG_STATE_HOME/veneer/logs/<id>.log` | the last launch, and `.prev` before it |
 | `$XDG_STATE_HOME/veneer/logs/<id>.ea-setup.log` | the last EA app setup, and `.prev` before it |
@@ -275,6 +279,38 @@ build that matches it; the dynamic linker skips the other. The shim wraps
 four types as ext4. Nothing else changes: the files stay where they are,
 and the prefix works the same from Steam.
 
+### Venus guests
+
+A Linux guest on an Apple Silicon Mac reaches the GPU through Venus: the
+guest's Mesa driver (`libvulkan_virtio.so`) writes Vulkan commands into a
+ring that the host reads. Every call that goes to the host takes the
+ring's mutex. A DirectX 12 game recording on many threads makes hundreds of
+thousands of such calls a second, so the threads queue on that mutex; each
+one that finds it taken sleeps in a futex and needs another CPU to wake
+it, which a VM makes slow. In Elden Ring the render workers spent a third
+of their time in the kernel's wakeup path, with the GPU a quarter busy.
+
+When a render node in `/sys/class/drm` belongs to the `virtio_gpu` driver,
+Veneer adds two hooks to every launch:
+
+| Hook | What it does |
+| --- | --- |
+| `libveneer-venus.so` in `LD_PRELOAD` | wraps `pthread_mutex_init`; a mutex the Venus driver creates without attributes becomes an adaptive one, which spins briefly before it sleeps. Other mutexes are untouched. Builds for `i386`, `x86_64` and `aarch64` sit in `lib/veneer/<arch>`; each process loads the one that matches it. |
+| Vulkan thunk | on an `aarch64` system with FEX's `libvulkan-guest.so`, `FEX_APP_CONFIG` names `$XDG_DATA_HOME/veneer/fex-vulkan-thunk.json`, which turns on FEX's Vulkan thunk: x86 games then call the native `aarch64` Venus driver instead of an emulated one. Proton keeps its own FEX config only when `FEX_APP_CONFIG` is unset. The thunked driver needs `VKD3D_FEATURE_LEVEL=12_1` and `VKD3D_SHADER_MODEL=6_6`, or VKD3D-Proton rejects the device. |
+
+A variable the player sets, in the environment or with `env=`, wins; a
+player's own `FEX_APP_CONFIG` turns the thunk hook off. Elden Ring in a
+vee VM on an M4 Max went from 19.6 to 25.6 frames a second with both hooks.
+
+The shim carries no thread-local storage. A preloaded library's
+thread-local storage comes out of every thread's stack, and Zig's default
+panic handler brings 256 KiB of it, enough that FEX could not start its
+own small-stack threads; both shims therefore use `std.debug.no_panic`.
+
+`veneer exec -- <command>` runs another launcher, such as a mod launcher
+that starts Proton itself, with the same hooks. `--dry-run` prints the
+command and variables instead.
+
 ### EA app setup
 
 A launch entry of `link2ea://` or `steam2ea://` starts the game through
@@ -378,6 +414,7 @@ complex scripts (Arabic, Hebrew, ligatures) do not render correctly.
 
 `zig build install` puts in place everything a package needs: `bin/veneer`,
 `bin/veneer-inject.exe`, `lib/veneer/{i386,x86_64}/libveneer-localfs.so`,
+`lib/veneer/{i386,x86_64,aarch64}/libveneer-venus.so`,
 the desktop entry, the icon under
 `share/icons/hicolor/scalable/apps`, and the licenses under
 `share/licenses/veneer`.

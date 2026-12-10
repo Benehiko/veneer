@@ -23,6 +23,9 @@ const ge_proton = @import("runner/ge_proton.zig");
 const steam_install = @import("runner/steam_install.zig");
 const facts_mod = @import("compat/facts.zig");
 const rules = @import("compat/rules.zig");
+const execute = @import("launch/execute.zig");
+const preload = @import("hooks/preload.zig");
+const venus = @import("hooks/venus.zig");
 const Game = library.Game;
 
 pub const Ctx = struct {
@@ -276,6 +279,39 @@ pub fn run(ctx: Ctx, args: []const []const u8) !void {
         .exited => |code| try ctx.out.print("{s} exited with code {d}\n", .{ t.game.name, code }),
         else => try ctx.out.print("{s} ended: {any}\n", .{ t.game.name, term }),
     }
+}
+
+pub fn exec(ctx: Ctx, args: []const []const u8) !void {
+    var dry = false;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const a = args[i];
+        if (std.mem.eql(u8, a, "--")) {
+            i += 1;
+            break;
+        } else if (std.mem.eql(u8, a, "--dry-run") or std.mem.eql(u8, a, "-n")) {
+            dry = true;
+        } else if (std.mem.startsWith(u8, a, "-")) {
+            return fail("exec: unknown option '{s}'", .{a});
+        } else break;
+    }
+    const argv = args[i..];
+    if (argv.len == 0) return fail("exec: name the command to run after --", .{});
+
+    const self_dir = try std.process.executableDirPathAlloc(ctx.io, ctx.arena);
+    const hooks = try venus.forLaunch(ctx.arena, ctx.io, ctx.env, &.{}, self_dir, dry);
+    var vars: std.ArrayList(plan.EnvVar) = .empty;
+    if (hooks.libs.len > 0) {
+        try vars.append(ctx.arena, .{ .name = "LD_PRELOAD", .value = try preload.merge(ctx.arena, hooks.libs, ctx.env.get("LD_PRELOAD")) });
+    }
+    try vars.appendSlice(ctx.arena, hooks.vars);
+    const p: plan.Plan = .{ .argv = argv, .env = vars.items, .cwd = "." };
+    if (dry) return plan.writeShell(ctx.out, p);
+
+    var env = try execute.environment(ctx.arena, ctx.env, p);
+    try ctx.out.flush();
+    const err = std.process.replace(ctx.io, .{ .argv = argv, .environ_map = &env });
+    return fail("exec: could not run {s}: {s}", .{ argv[0], @errorName(err) });
 }
 
 pub fn stop(ctx: Ctx, args: []const []const u8) !void {

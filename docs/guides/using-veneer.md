@@ -124,6 +124,7 @@ veneer set sekiro display=gamescope upscaling=fsr scale=67
 veneer set "Hell is Us" upscaling=optiscaler
 veneer install-proton                    # Proton Experimental, through Steam
 veneer doctor                            # what this system supports
+veneer exec -- ./my-launcher --play      # another launcher, with the hooks Veneer adds
 ```
 
 ## When something goes wrong
