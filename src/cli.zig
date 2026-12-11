@@ -124,7 +124,7 @@ pub const usage =
     \\  optiscaler reset <game>     drop the game's OptiScaler.ini; the next launch uses the release's
     \\  install-proton              ask Steam to install Proton Experimental, and follow its progress
     \\  install-proton ge           download and verify the latest GE-Proton into Steam's compatibilitytools.d
-    \\  exec [--dry-run] -- <command> [args...]
+    \\  exec [--dry-run] [--vulkan-thunk] -- <command> [args...]
     \\                              run another launcher with the hooks every launch gets
     \\                              on this system, such as the Venus ones in a VM
     \\  help                        show this text
@@ -142,6 +142,7 @@ pub const usage =
     \\  env=NAME=value                        repeat for more; env= clears them
     \\  args="..."                            extra game arguments
     \\  gamescope-args="..."                  extra gamescope arguments
+    \\  vulkan-thunk=on|off                   in an arm64 Venus guest, use FEX's Vulkan thunk
     \\
     \\Veneer is free software under GPL-3.0-or-later, with NO WARRANTY.
     \\

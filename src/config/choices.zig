@@ -17,6 +17,7 @@ pub const Choices = struct {
     env: []const []const u8 = &.{},
     args: []const u8 = "",
     gamescope_args: []const u8 = "",
+    vulkan_thunk: bool = false,
 
     pub fn usesGamescope(self: Choices) bool {
         return self.display == .gamescope or self.upscaling == .fsr or self.upscaling == .nis;
@@ -30,7 +31,7 @@ pub const Choices = struct {
     }
 };
 
-pub const setting_keys = [_][]const u8{ "runner", "display", "resolution", "upscaling", "scale", "hdr", "env", "args", "gamescope-args" };
+pub const setting_keys = [_][]const u8{ "runner", "display", "resolution", "upscaling", "scale", "hdr", "env", "args", "gamescope-args", "vulkan-thunk" };
 
 pub fn apply(arena: Allocator, c: Choices, assignment: []const u8) !Choices {
     const eq = std.mem.indexOfScalar(u8, assignment, '=') orelse return error.NotAnAssignment;
@@ -73,6 +74,8 @@ pub fn apply(arena: Allocator, c: Choices, assignment: []const u8) !Choices {
         out.args = value;
     } else if (std.mem.eql(u8, key, "gamescope-args")) {
         out.gamescope_args = value;
+    } else if (std.mem.eql(u8, key, "vulkan-thunk")) {
+        out.vulkan_thunk = parseBool(value) orelse return error.BadValue;
     } else return error.UnknownSetting;
     return out;
 }
@@ -152,6 +155,7 @@ test "choices survive a save and load, and an absent file means defaults" {
 
     const fresh = try load(a, testing.io, dir, "steam:1");
     try testing.expectEqual(Display.normal, fresh.display);
+    try testing.expect(!fresh.vulkan_thunk);
     try testing.expectEqualStrings("auto", fresh.runner);
 
     try save(testing.allocator, testing.io, dir, "steam:1", .{
@@ -184,11 +188,14 @@ test "settings apply one assignment at a time and reject bad values" {
     c = try apply(a, c, "scale=67%");
     c = try apply(a, c, "hdr=on");
     c = try apply(a, c, "runner=GE-Proton9-20");
+    c = try apply(a, c, "vulkan-thunk=on");
     try testing.expectEqual(Display.gamescope, c.display);
     try testing.expectEqual(Upscaling.fsr, c.upscaling);
     try testing.expectEqual(@as(u8, 67), c.render_scale);
     try testing.expect(c.hdr);
     try testing.expectEqualStrings("GE-Proton9-20", c.runner);
+    try testing.expect(c.vulkan_thunk);
+    try testing.expect(!(try apply(a, c, "vulkan-thunk=off")).vulkan_thunk);
     try testing.expectEqualStrings("auto", (try apply(a, c, "runner=")).runner);
 
     c = try apply(a, c, "resolution= 1920x1080 ");
@@ -200,6 +207,7 @@ test "settings apply one assignment at a time and reject bad values" {
     try testing.expectError(error.BadValue, apply(a, c, "display=huge"));
     try testing.expectError(error.BadValue, apply(a, c, "scale=10"));
     try testing.expectError(error.BadValue, apply(a, c, "hdr=maybe"));
+    try testing.expectError(error.BadValue, apply(a, c, "vulkan-thunk=fast"));
     try testing.expectError(error.UnknownSetting, apply(a, c, "colour=red"));
     try testing.expectError(error.NotAnAssignment, apply(a, c, "display"));
 }

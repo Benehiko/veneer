@@ -291,16 +291,21 @@ it, which a VM makes slow. In Elden Ring the render workers spent a third
 of their time in the kernel's wakeup path, with the GPU a quarter busy.
 
 When a render node in `/sys/class/drm` belongs to the `virtio_gpu` driver,
-Veneer adds two hooks to every launch:
+Veneer adds the first hook below to every launch, and the second to a
+launch whose game has `vulkan-thunk=on` (`veneer exec --vulkan-thunk` for
+another launcher):
 
 | Hook | What it does |
 | --- | --- |
 | `libveneer-venus.so` in `LD_PRELOAD` | wraps `pthread_mutex_init`; a mutex the Venus driver creates without attributes becomes an adaptive one, which spins briefly before it sleeps. Other mutexes are untouched. Builds for `i386`, `x86_64` and `aarch64` sit in `lib/veneer/<arch>`; each process loads the one that matches it. |
 | Vulkan thunk | on an `aarch64` system with FEX's `libvulkan-guest.so`, `FEX_APP_CONFIG` names `$XDG_DATA_HOME/veneer/fex-vulkan-thunk.json`, which turns on FEX's Vulkan thunk: x86 games then call the native `aarch64` Venus driver instead of an emulated one. Proton keeps its own FEX config only when `FEX_APP_CONFIG` is unset. The thunked driver needs `VKD3D_FEATURE_LEVEL=12_1` and `VKD3D_SHADER_MODEL=6_6`, or VKD3D-Proton rejects the device. |
 
-A variable the player sets, in the environment or with `env=`, wins; a
+The thunk is off unless asked for, because it does not suit every game:
+under it, Onimusha: Way of the Sword never finishes loading a save. A
+variable the player sets, in the environment or with `env=`, wins; a
 player's own `FEX_APP_CONFIG` turns the thunk hook off. Elden Ring in a
-vee VM on an M4 Max went from 19.6 to 25.6 frames a second with both hooks.
+vee VM on an M4 Max went from 19.6 to 25.6 frames a second with both
+hooks, though repeated runs of the same scene vary by about five.
 
 The shim carries no thread-local storage. A preloaded library's
 thread-local storage comes out of every thread's stack, and Zig's default
@@ -309,7 +314,7 @@ own small-stack threads; both shims therefore use `std.debug.no_panic`.
 
 `veneer exec -- <command>` runs another launcher, such as a mod launcher
 that starts Proton itself, with the same hooks. `--dry-run` prints the
-command and variables instead.
+command and variables instead, and `--vulkan-thunk` adds the thunk.
 
 ### EA app setup
 

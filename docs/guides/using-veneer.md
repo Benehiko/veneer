@@ -125,6 +125,7 @@ veneer set "Hell is Us" upscaling=optiscaler
 veneer install-proton                    # Proton Experimental, through Steam
 veneer doctor                            # what this system supports
 veneer exec -- ./my-launcher --play      # another launcher, with the hooks Veneer adds
+veneer set "ELDEN RING" vulkan-thunk=on  # arm64 VM: FEX's native Vulkan thunk
 ```
 
 ## When something goes wrong

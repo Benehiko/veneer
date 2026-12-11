@@ -132,6 +132,7 @@ fn writeChoices(out: *Io.Writer, c: choices_mod.Choices) !void {
     try out.print("\n  hdr        {s}\n", .{if (c.hdr) "on" else "off"});
     if (c.args.len > 0) try out.print("  args       {s}\n", .{c.args});
     if (c.gamescope_args.len > 0) try out.print("  gamescope  {s}\n", .{c.gamescope_args});
+    if (c.vulkan_thunk) try out.print("  vulkan-thunk on\n", .{});
     for (c.env) |e| try out.print("  env        {s}\n", .{e});
 }
 
@@ -283,6 +284,7 @@ pub fn run(ctx: Ctx, args: []const []const u8) !void {
 
 pub fn exec(ctx: Ctx, args: []const []const u8) !void {
     var dry = false;
+    var thunk = false;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const a = args[i];
@@ -291,6 +293,8 @@ pub fn exec(ctx: Ctx, args: []const []const u8) !void {
             break;
         } else if (std.mem.eql(u8, a, "--dry-run") or std.mem.eql(u8, a, "-n")) {
             dry = true;
+        } else if (std.mem.eql(u8, a, "--vulkan-thunk")) {
+            thunk = true;
         } else if (std.mem.startsWith(u8, a, "-")) {
             return fail("exec: unknown option '{s}'", .{a});
         } else break;
@@ -299,7 +303,7 @@ pub fn exec(ctx: Ctx, args: []const []const u8) !void {
     if (argv.len == 0) return fail("exec: name the command to run after --", .{});
 
     const self_dir = try std.process.executableDirPathAlloc(ctx.io, ctx.arena);
-    const hooks = try venus.forLaunch(ctx.arena, ctx.io, ctx.env, &.{}, self_dir, dry);
+    const hooks = try venus.forLaunch(ctx.arena, ctx.io, ctx.env, &.{}, thunk, self_dir, dry);
     var vars: std.ArrayList(plan.EnvVar) = .empty;
     if (hooks.libs.len > 0) {
         try vars.append(ctx.arena, .{ .name = "LD_PRELOAD", .value = try preload.merge(ctx.arena, hooks.libs, ctx.env.get("LD_PRELOAD")) });
