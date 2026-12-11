@@ -258,7 +258,7 @@ pub fn compose(
             }
         }
     }
-    const venus_hooks = try venus.forLaunch(arena, io, env, choices.env, self_dir, over.dry_run);
+    const venus_hooks = try venus.forLaunch(arena, io, env, choices.env, choices.vulkan_thunk, self_dir, over.dry_run);
     if (venus_hooks.libs.len > 0) {
         preload = try preload_mod.merge(arena, venus_hooks.libs, preload);
         shimmed = true;

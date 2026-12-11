@@ -30,20 +30,28 @@ pub fn forLaunch(
     io: Io,
     env: *const Environ.Map,
     player_env: []const []const u8,
+    thunk: bool,
     self_dir: []const u8,
     dry_run: bool,
 ) !Hooks {
-    if (!virtioGpu(io, "/sys/class/drm")) return .{};
+    if (!virtioGpu(io, "/sys/class/drm")) {
+        if (thunk) std.log.warn("vulkan-thunk is on, but this is not a Venus guest, so Veneer leaves FEX's Vulkan thunk off", .{});
+        return .{};
+    }
     const libs = try preload.libraries(arena, io, self_dir, lib_name, &arch_dirs);
     if (libs.len == 0) std.log.warn("this is a Venus guest, but {s} is missing from beside veneer, so Vulkan calls will queue on the driver's lock", .{lib_name});
 
     var config: ?[]const u8 = null;
-    if (builtin.cpu.arch == .aarch64) {
-        if (Io.Dir.cwd().access(io, thunk_guest_lib, .{})) |_| {
+    if (thunk) {
+        if (builtin.cpu.arch != .aarch64) {
+            std.log.warn("vulkan-thunk is on, but FEX's Vulkan thunk exists only on arm64 guests", .{});
+        } else if (Io.Dir.cwd().access(io, thunk_guest_lib, .{})) |_| {
             const dir = try paths.dir(arena, env, .data);
             config = try std.fs.path.join(arena, &.{ dir, thunk_config_name });
             if (!dry_run) try writeConfig(io, dir, config.?);
-        } else |_| {}
+        } else |_| {
+            std.log.warn("vulkan-thunk is on, but {s} is missing; install FEX's thunks", .{thunk_guest_lib});
+        }
     }
     return .{ .libs = libs, .vars = try thunkVars(arena, env, player_env, config) };
 }
