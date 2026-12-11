@@ -55,7 +55,7 @@ const vendor_id_offset = 8;
 const device_type_offset = 16;
 const device_name_offset = 20;
 const discrete_gpu = 2;
-const api_1_1 = (1 << 22) | (1 << 12);
+const api_1_4 = (1 << 22) | (4 << 12);
 
 const GetInstanceProcAddr = *const fn (Handle, [*:0]const u8) callconv(.c) PfnVoid;
 const CreateInstance = *const fn (*const InstanceCreateInfo, ?*const anyopaque, *Handle) callconv(.c) Result;
@@ -86,7 +86,7 @@ pub fn devices(arena: Allocator) Error![]const Device {
     const gipa = lib.lookup(GetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.MissingEntryPoint;
 
     const create: CreateInstance = @ptrCast(gipa(null, "vkCreateInstance") orelse return error.MissingEntryPoint);
-    const app: ApplicationInfo = .{ .application_name = "veneer", .api_version = api_1_1 };
+    const app: ApplicationInfo = .{ .application_name = "veneer", .api_version = api_1_4 };
     var instance: Handle = null;
     if (create(&.{ .application_info = &app }, null, &instance) != 0) return error.InstanceFailed;
     const destroy: DestroyInstance = @ptrCast(gipa(instance, "vkDestroyInstance") orelse return error.MissingEntryPoint);
