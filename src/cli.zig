@@ -15,6 +15,7 @@ pub const Verb = enum {
     doctor,
     optiscaler,
     install_proton,
+    exec,
 };
 
 pub const Command = struct {
@@ -44,6 +45,7 @@ const spellings = [_]struct { word: []const u8, verb: Verb }{
     .{ .word = "doctor", .verb = .doctor },
     .{ .word = "optiscaler", .verb = .optiscaler },
     .{ .word = "install-proton", .verb = .install_proton },
+    .{ .word = "exec", .verb = .exec },
 };
 
 pub fn parse(args: []const []const u8) error{UnknownCommand}!Command {
@@ -122,6 +124,9 @@ pub const usage =
     \\  optiscaler reset <game>     drop the game's OptiScaler.ini; the next launch uses the release's
     \\  install-proton              ask Steam to install Proton Experimental, and follow its progress
     \\  install-proton ge           download and verify the latest GE-Proton into Steam's compatibilitytools.d
+    \\  exec [--dry-run] -- <command> [args...]
+    \\                              run another launcher with the hooks every launch gets
+    \\                              on this system, such as the Venus ones in a VM
     \\  help                        show this text
     \\  version                     print the version
     \\

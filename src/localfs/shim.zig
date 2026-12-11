@@ -1,4 +1,6 @@
 const std = @import("std");
+
+pub const panic = std.debug.no_panic;
 const fs_type = @import("fs_type.zig");
 
 const rtld_next: ?*anyopaque = @ptrFromInt(std.math.maxInt(usize));

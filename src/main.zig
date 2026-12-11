@@ -55,6 +55,7 @@ pub fn main(init: std.process.Init) !void {
         .doctor => commands.doctor(ctx),
         .optiscaler => commands.optiscalerDir(ctx, cmd.rest),
         .install_proton => commands.installProton(ctx, cmd.rest),
+        .exec => commands.exec(ctx, cmd.rest),
     };
     result catch |err| {
         out.flush() catch {};
@@ -100,6 +101,8 @@ test {
     _ = @import("jobs.zig");
     _ = @import("download.zig");
     _ = @import("hooks/localfs.zig");
+    _ = @import("hooks/preload.zig");
+    _ = @import("hooks/venus.zig");
     _ = @import("launch/ea_app.zig");
     _ = @import("library/steam.zig");
 }

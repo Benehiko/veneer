@@ -3,19 +3,14 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const linux = std.os.linux;
 const fs_type = @import("../localfs/fs_type.zig");
+const preload_mod = @import("preload.zig");
 
 pub const lib_name = "libveneer-localfs.so";
 
 const arch_dirs = [_][]const u8{ "i386", "x86_64" };
 
 pub fn libraries(arena: Allocator, io: Io, self_dir: []const u8) Allocator.Error![]const []const u8 {
-    var out: std.ArrayList([]const u8) = .empty;
-    for (arch_dirs) |arch| {
-        const full = try std.fs.path.resolve(arena, &.{ self_dir, "..", "lib", "veneer", arch, lib_name });
-        Io.Dir.cwd().access(io, full, .{}) catch continue;
-        try out.append(arena, full);
-    }
-    return out.items;
+    return preload_mod.libraries(arena, io, self_dir, lib_name, &arch_dirs);
 }
 
 pub fn onNetwork(arena: Allocator, path: []const u8) Allocator.Error!bool {
@@ -34,40 +29,10 @@ fn typeOf(path: [:0]const u8) ?usize {
     return buf[0];
 }
 
-pub fn preload(arena: Allocator, libs: []const []const u8, existing: ?[]const u8) Allocator.Error![]const u8 {
-    var out: std.ArrayList(u8) = .empty;
-    for (libs) |lib| {
-        if (out.items.len > 0) try out.append(arena, ':');
-        try out.appendSlice(arena, lib);
-    }
-    if (existing) |e| {
-        var it = std.mem.tokenizeAny(u8, e, ": ");
-        while (it.next()) |lib| {
-            if (std.mem.eql(u8, std.fs.path.basename(lib), lib_name)) continue;
-            if (out.items.len > 0) try out.append(arena, ':');
-            try out.appendSlice(arena, lib);
-        }
-    }
-    return out.items;
-}
-
 const testing = std.testing;
 
 test {
     _ = fs_type;
-}
-
-test "the shim goes first in the preload, once, before the player's libraries" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const libs = [_][]const u8{ "/v/lib/veneer/i386/libveneer-localfs.so", "/v/lib/veneer/x86_64/libveneer-localfs.so" };
-
-    try testing.expectEqualStrings(libs[0] ++ ":" ++ libs[1], try preload(a, &libs, null));
-    try testing.expectEqualStrings(
-        libs[0] ++ ":" ++ libs[1] ++ ":/usr/lib/libmangohud.so",
-        try preload(a, &libs, "/old/x86_64/libveneer-localfs.so /usr/lib/libmangohud.so"),
-    );
 }
 
 test "a path that does not exist yet is judged by its nearest existing parent" {

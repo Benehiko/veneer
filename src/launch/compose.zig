@@ -23,6 +23,8 @@ const steam_runtime = @import("../runner/steam_runtime.zig");
 const jobs = @import("../jobs.zig");
 const stop = @import("stop.zig");
 const localfs = @import("../hooks/localfs.zig");
+const preload_mod = @import("../hooks/preload.zig");
+const venus = @import("../hooks/venus.zig");
 const ea_app = @import("ea_app.zig");
 
 pub const Error = error{
@@ -242,19 +244,26 @@ pub fn compose(
     if (effective.optiscaler_dir != null) try overridden.append(arena, optiscaler.proxy_dll);
     if (try translators.nativeOverride(arena, overridden.items)) |value| try vars.append(arena, .{ .name = "WINEDLLOVERRIDES", .value = value });
     const prefix = prefixDir(runner);
+    const self_dir = try std.process.executableDirPathAlloc(io, arena);
     var preload = env.get("LD_PRELOAD");
     var shimmed = false;
     if (prefix) |dir| {
         if (try localfs.onNetwork(arena, dir)) {
-            const libs = try localfs.libraries(arena, io, try std.process.executableDirPathAlloc(io, arena));
+            const libs = try localfs.libraries(arena, io, self_dir);
             if (libs.len == 0) {
                 std.log.warn("the Wine prefix {s} is on a network filesystem, and {s} is missing from beside veneer, so Windows programs will see drive C: as a network drive", .{ dir, localfs.lib_name });
             } else {
-                preload = try localfs.preload(arena, libs, preload);
+                preload = try preload_mod.merge(arena, libs, preload);
                 shimmed = true;
             }
         }
     }
+    const venus_hooks = try venus.forLaunch(arena, io, env, choices.env, self_dir, over.dry_run);
+    if (venus_hooks.libs.len > 0) {
+        preload = try preload_mod.merge(arena, venus_hooks.libs, preload);
+        shimmed = true;
+    }
+    try vars.appendSlice(arena, venus_hooks.vars);
     const overlay_vars: []const plan.EnvVar = if (game.steam) |s| try steam_overlay.vars(arena, io, s.root, s.app_id, preload) else &.{};
     try vars.appendSlice(arena, overlay_vars);
     if (shimmed and overlay_vars.len == 0) try vars.append(arena, .{ .name = "LD_PRELOAD", .value = preload.? });
