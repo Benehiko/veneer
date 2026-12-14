@@ -50,7 +50,7 @@ The repository rules in [AGENTS.md](../AGENTS.md) enforce these.
 | Milestone | Built | Verified |
 | --- | --- | --- |
 | M0 Scaffold | yes | yes |
-| M1 Library | yes | yes, against a real Steam install |
+| M1 Library | yes | yes, against real Steam and Heroic installs; Amazon games and Flatpak Heroic unit-tested only |
 | M2 Launch | yes | dry runs only |
 | M3 gamescope | yes | dry runs only |
 | M4 Window | yes | compiles; not yet opened on a desktop |
@@ -64,7 +64,8 @@ The repository rules in [AGENTS.md](../AGENTS.md) enforce these.
 
 - **Library:** Steam roots (native and Flatpak) and libraries; binary
   `appinfo.vdf` for names, app types and launch entries; games added by hand;
-  cover art; a cached scan.
+  cover art; a cached scan; games installed through Heroic, with their
+  prefix, runner and settings.
 - **Launching:** Proton discovery and Steam's tool mapping; the pure planner;
   Steam started for Steam games; native games through the scout runtime;
   logs per game; `--dry-run` that writes nothing.
@@ -117,6 +118,7 @@ Each needs a display, a GPU, or mount rights the build sandbox lacks.
 - [ ] `veneer doctor` lists the GPU and the Mesa or NVIDIA version.
 - [ ] A Proton game and a native game start as they do from Steam; the Steam
       overlay opens with Shift+Tab.
+- [ ] An Amazon game, and a game from Flatpak Heroic, start from Veneer.
 - [ ] gamescope runs a game fullscreen at native resolution, with FSR.
 - [ ] The overlay shows a test file only inside the game's namespace, and
       the install's checksum is unchanged afterwards. Proton's Steam Linux

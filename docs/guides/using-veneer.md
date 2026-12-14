@@ -2,8 +2,9 @@
 
 <!-- description: Install Veneer, run your Steam and other games through Proton, Wine or natively with gamescope, and find the logs when a launch fails. -->
 
-Veneer runs the games in your Steam library, and games you add yourself,
-through Proton, Wine or natively. It never changes a game's files.
+Veneer runs the games in your Steam library, games installed through
+Heroic, and games you add yourself, through Proton, Wine or natively. It
+never changes a game's files.
 
 ## Install
 
@@ -45,8 +46,9 @@ Veneer needs a Vulkan driver. gamescope, Steam and a `bsdtar`, `7zz` or
 ## First run
 
 Open **Veneer** from your desktop's menu, or run `veneer`. The window lists
-every installed Steam game. **Add game** adds an executable Steam does not
-know.
+every game installed through Steam or
+[Heroic](https://heroicgameslauncher.com). **Add game** adds any other
+executable.
 
 Run `veneer doctor` once. It lists your kernel, GPU, Vulkan driver and
 gamescope, and any known problem with them.
@@ -85,6 +87,23 @@ game page updates when Steam finishes. Keep Steam open meanwhile.
 **Download GE-Proton** in the Runner menu fetches the latest GE-Proton,
 checks it against GitHub's checksum, and installs it where Steam finds it
 too. Restart Steam to see it there.
+
+## Heroic games
+
+Games you installed through Heroic, from Epic, GOG, Amazon or added by hand,
+show beside your Steam games. Install, update and remove them in Heroic.
+
+With **Runner** on auto, Veneer starts a game with the Proton or Wine and
+the prefix you chose in Heroic, so your saves carry over. It also keeps the
+game's arguments, environment variables and alternative executable from
+Heroic. Change any of these in Heroic, or override them for Veneer alone on
+the game's page.
+
+Epic games sign in with the account you use in Heroic. If that fails, the
+game starts offline; sign in to Epic again in Heroic to fix it.
+
+Veneer does not sync cloud saves. Let Heroic sync them before and after you
+play. Do not run one game from both launchers at once: they share a prefix.
 
 ## Wine
 

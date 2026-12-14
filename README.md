@@ -1,7 +1,8 @@
 # Veneer
 
-A Linux-native game launcher. Veneer runs your Steam library and the games
-you add yourself through Proton, Wine or natively, with gamescope and
+A Linux-native game launcher. Veneer runs your Steam library, the games
+you installed through Heroic (Epic, GOG, Amazon) and the games you add
+yourself through Proton, Wine or natively, with gamescope and
 [OptiScaler](https://github.com/optiscaler/OptiScaler) one click away. It
 never touches game files: what it adds is layered over the game at launch
 and gone when the game exits.

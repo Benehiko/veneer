@@ -7,6 +7,7 @@ const paths = @import("paths.zig");
 const library = @import("library/library.zig");
 const manual = @import("library/manual.zig");
 const steam = @import("library/steam.zig");
+const heroic = @import("library/heroic.zig");
 const proton = @import("runner/proton.zig");
 const choices_mod = @import("config/choices.zig");
 const compose = @import("launch/compose.zig");
@@ -39,7 +40,7 @@ pub const Ctx = struct {
 pub fn list(ctx: Ctx) !void {
     const games = try library.scan(ctx.arena, ctx.io, ctx.env);
     if (games.len == 0) {
-        try ctx.out.writeAll("no games found: install one through Steam, or `veneer add <exe>`\n");
+        try ctx.out.writeAll("no games found: install one through Steam or Heroic, or `veneer add <exe>`\n");
         return;
     }
     var id_width: usize = 2;
@@ -75,7 +76,7 @@ pub fn remove(ctx: Ctx, args: []const []const u8) !void {
     const query = (cli.Flags{ .args = args }).positional(&.{}) orelse return fail("remove: name the game to remove", .{});
     const games = try library.scan(ctx.arena, ctx.io, ctx.env);
     const game = try pick(games, query);
-    if (game.source != .manual) return fail("remove: {s} comes from Steam; uninstall it there", .{game.name});
+    if (game.source != .manual) return fail("remove: {s} comes from {s}; uninstall it there", .{ game.name, game.origin() });
     const config_dir = try paths.dir(ctx.arena, ctx.env, .config);
     const file = try manual.load(ctx.arena, ctx.io, config_dir);
     const after = (try manual.withRemoved(ctx.arena, file, game.id)) orelse return fail("remove: {s} is not in {s}", .{ game.id, manual.file_name });
@@ -140,7 +141,7 @@ pub fn show(ctx: Ctx, args: []const []const u8) !void {
     if (args.len == 0) return fail("show: name a game", .{});
     const t = try target(ctx, args[0], &.{});
     const g = t.game;
-    try ctx.out.print("{s}  {s}\n  platform   {s} ({s})\n  install    {s}\n", .{ g.id, g.name, @tagName(g.platform), @tagName(g.source), g.install_dir });
+    try ctx.out.print("{s}  {s}\n  platform   {s}\n  from       {s}\n  install    {s}\n", .{ g.id, g.name, @tagName(g.platform), g.origin(), g.install_dir });
     try ctx.out.print("  exe        {s}\n", .{g.exe orelse "(unknown)"});
     if (g.args.len > 0) try ctx.out.print("  game args  {s}\n", .{g.args});
     if (g.workdir) |w| try ctx.out.print("  workdir    {s}\n", .{w});
@@ -148,12 +149,17 @@ pub fn show(ctx: Ctx, args: []const []const u8) !void {
     if (g.steam) |s| {
         if (g.platform == .windows) try ctx.out.print("  steam tool {s}\n", .{s.compat_tool orelse "(none mapped)"});
     }
+    if (g.heroic) |h| {
+        if (h.prefix.len > 0) try ctx.out.print("  prefix     {s}\n", .{h.prefix});
+        if (h.runner) |r| try ctx.out.print("  tool       {s}\n", .{r.bin});
+        for (g.env) |e| try ctx.out.print("  set env    {s}\n", .{e});
+    }
     try writeChoices(ctx.out, t.choices);
 }
 
 pub fn runners(ctx: Ctx) !void {
     const home = ctx.env.get("HOME") orelse return fail("HOME is not set", .{});
-    const tools = try proton.discover(ctx.arena, ctx.io, try steam.locate(ctx.arena, ctx.io, home));
+    const tools = try proton.discover(ctx.arena, ctx.io, try steam.locate(ctx.arena, ctx.io, home), try heroic.protonDirs(ctx.arena, ctx.env));
     if (tools.len == 0) {
         try ctx.out.writeAll("no Proton found: install Proton Experimental from Steam\n");
         return;
@@ -165,7 +171,7 @@ pub fn runners(ctx: Ctx) !void {
         if (t.internal) |i| try ctx.out.print("  ({s})", .{i});
         try ctx.out.print("\n    {s}\n", .{t.dir});
     }
-    try ctx.out.writeAll("* used when Steam maps no tool to a game\n");
+    try ctx.out.writeAll("* used when neither Steam nor Heroic maps a tool to a game\n");
 }
 
 fn verdicts(ctx: Ctx, f: facts_mod.Facts, features: rules.Features) ![]const rules.Verdict {

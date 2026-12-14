@@ -60,6 +60,7 @@ pub const Input = struct {
     inject: ?Inject = null,
     overlay: ?Overlay = null,
     env: []const EnvVar = &.{},
+    secret: ?[]const u8 = null,
 };
 
 pub const BuildError = Allocator.Error || error{InjectNeedsWine};
@@ -68,6 +69,7 @@ pub const Plan = struct {
     argv: []const []const u8,
     env: []const EnvVar,
     cwd: []const u8,
+    secret: ?[]const u8 = null,
 };
 
 pub const proton_verb = "waitforexitandrun";
@@ -127,7 +129,7 @@ pub fn build(arena: Allocator, in: Input) BuildError!Plan {
     }
     for (in.env) |v| try setVar(arena, &env, v);
 
-    return .{ .argv = argv.items, .env = env.items, .cwd = in.workdir };
+    return .{ .argv = argv.items, .env = env.items, .cwd = in.workdir, .secret = in.secret };
 }
 
 fn setVar(arena: Allocator, env: *std.ArrayList(EnvVar), v: EnvVar) Allocator.Error!void {
@@ -217,13 +219,21 @@ pub fn writeShell(w: *std.Io.Writer, p: Plan) std.Io.Writer.Error!void {
     try w.writeAll(" &&");
     for (p.env) |v| {
         try w.print(" {s}=", .{v.name});
-        try shellQuote(w, v.value);
+        try shellWord(w, v.value, p.secret);
     }
     for (p.argv) |a| {
         try w.writeByte(' ');
-        try shellQuote(w, a);
+        try shellWord(w, a, p.secret);
     }
     try w.writeByte('\n');
+}
+
+fn shellWord(w: *std.Io.Writer, s: []const u8, secret: ?[]const u8) std.Io.Writer.Error!void {
+    const hidden = secret orelse return shellQuote(w, s);
+    const at = std.mem.indexOf(u8, s, hidden) orelse return shellQuote(w, s);
+    if (at > 0) try shellQuote(w, s[0..at]);
+    try w.writeAll("'<hidden>'");
+    if (at + hidden.len < s.len) try shellWord(w, s[at + hidden.len ..], secret);
 }
 
 pub fn shellQuote(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
@@ -403,4 +413,16 @@ test "the shell rendering quotes only what needs it" {
         .cwd = "/g",
     });
     try testing.expectEqualStrings("cd /g && A='two words' /p/proton 'it'\\''s here.exe'\n", w.buffered());
+}
+
+test "the shell form hides the plan's secret in arguments and variables alike" {
+    var buf: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try writeShell(&w, .{
+        .argv = &.{ "game", "-AUTH_PASSWORD=c0de", "-x" },
+        .env = &.{.{ .name = "ARGS", .value = "-AUTH_PASSWORD=c0de -x" }},
+        .cwd = "/g",
+        .secret = "c0de",
+    });
+    try testing.expectEqualStrings("cd /g && ARGS=-AUTH_PASSWORD='<hidden>'' -x' game -AUTH_PASSWORD='<hidden>' -x\n", w.buffered());
 }
