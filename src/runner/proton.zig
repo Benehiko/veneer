@@ -26,7 +26,7 @@ pub const Version = struct {
     }
 };
 
-pub fn discover(arena: Allocator, io: Io, locations: []const steam.Location) ![]const Tool {
+pub fn discover(arena: Allocator, io: Io, locations: []const steam.Location, extra_dirs: []const []const u8) ![]const Tool {
     var tools: std.ArrayList(Tool) = .empty;
     for (locations) |loc| {
         try scanDir(arena, io, try std.fs.path.join(arena, &.{ loc.root, "compatibilitytools.d" }), false, &tools);
@@ -35,6 +35,7 @@ pub fn discover(arena: Allocator, io: Io, locations: []const steam.Location) ![]
         }
     }
     for (system_tool_dirs) |dir| try scanDir(arena, io, dir, false, &tools);
+    for (extra_dirs) |dir| try scanDir(arena, io, dir, false, &tools);
     return tools.items;
 }
 
@@ -48,7 +49,7 @@ fn scanDir(arena: Allocator, io: Io, path: []const u8, official: bool, tools: *s
         dir.access(io, script_rel, .{}) catch continue;
         const tool_dir = try std.fs.path.join(arena, &.{ path, entry.name });
         for (tools.items) |t| {
-            if (std.mem.eql(u8, t.dir, tool_dir)) break;
+            if (std.mem.eql(u8, t.name, entry.name)) break;
         } else {
             const manifest = try std.fs.path.join(arena, &.{ entry.name, "compatibilitytool.vdf" });
             const internal: ?[]const u8 = if (dir.readFileAlloc(io, manifest, arena, .limited(64 << 10))) |text|
@@ -64,6 +65,11 @@ fn scanDir(arena: Allocator, io: Io, path: []const u8, official: bool, tools: *s
             });
         }
     }
+}
+
+pub fn fromScript(script: []const u8) ?Tool {
+    const dir = std.fs.path.dirname(script) orelse return null;
+    return .{ .name = std.fs.path.basename(dir), .dir = dir, .script = script, .official = false };
 }
 
 pub fn internalName(arena: Allocator, text: []const u8) ?[]const u8 {

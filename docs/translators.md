@@ -38,7 +38,23 @@ the upstream layout: `x64/` and `x32/` (DXVK) or `x86/` (VKD3D-Proton).
 
 ## Use
 
-Veneer does not yet pick these builds on its own. To run a Proton game with
-them, copy a Proton build into `~/.local/share/Steam/compatibilitytools.d/`
-and replace the DLLs under its `files/lib/wine/dxvk/` and
-`files/lib/wine/vkd3d-proton/` with the ones from the archives.
+```sh
+make veneer-proton
+```
+
+This copies Proton Experimental to **veneer-proton** in
+`~/.local/share/Steam/compatibilitytools.d/` and puts the DLLs from
+`dist/translators/` in the copy. The original is untouched. Name another
+unpacked Proton build with `PROTON=<dir>`. Run it again to replace the copy,
+such as after Proton Experimental updates; the name stays the same, so
+games stay mapped to it.
+
+The name is the same everywhere. Steam and Heroic list it after a restart,
+Steam as "Veneer Proton". In Veneer, pick it as the game's runner:
+
+```sh
+veneer set "ELDEN RING" runner=veneer-proton
+```
+
+Veneer does not pick it on its own. To move the archives to another machine,
+run `tools/install-veneer-proton.sh <translators-dir>` there.

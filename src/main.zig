@@ -104,5 +104,6 @@ test {
     _ = @import("hooks/preload.zig");
     _ = @import("hooks/venus.zig");
     _ = @import("launch/ea_app.zig");
+    _ = @import("launch/legendary.zig");
     _ = @import("library/steam.zig");
 }

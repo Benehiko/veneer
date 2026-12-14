@@ -184,6 +184,11 @@ fn boot(arena: Allocator, io: Io, env: *const Environ.Map, wine: []const u8, pre
     Io.Dir.cwd().access(io, reg, .{}) catch return error.WinebootFailed;
 }
 
+pub fn mayInstallInto(arena: Allocator, io: Io, prefix: []const u8) Allocator.Error!bool {
+    if (Io.Dir.cwd().access(io, try std.fs.path.join(arena, &.{ prefix, marker_name }), .{})) |_| return true else |_| {}
+    if (Io.Dir.cwd().access(io, try std.fs.path.join(arena, &.{ prefix, "system.reg" }), .{})) |_| return false else |_| return true;
+}
+
 fn copyDlls(arena: Allocator, io: Io, from: []const u8, to: []const u8) !void {
     var dest = try Io.Dir.cwd().openDir(io, to, .{});
     defer dest.close(io);
@@ -302,4 +307,18 @@ test "the release folder is found at the top or one level down, x32 or x86 alike
     try testing.expectEqual(@as(usize, 1), names.len);
     try testing.expectEqualStrings("d3d12.dll", names[0]);
     try testing.expectError(error.NotATranslatorRelease, archDirs(a, testing.io, try std.fs.path.join(a, &.{ root, "empty" })));
+}
+
+test "Veneer installs into a new prefix or one it set up, never into another launcher's" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    try testing.expect(try mayInstallInto(a, testing.io, try std.fs.path.join(a, &.{ root, "missing" })));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "system.reg", .data = "" });
+    try testing.expect(!try mayInstallInto(a, testing.io, root));
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = marker_name, .data = "" });
+    try testing.expect(try mayInstallInto(a, testing.io, root));
 }

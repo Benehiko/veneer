@@ -108,7 +108,7 @@ pub const usage =
     \\  (none)                      open the launcher window
     \\  list                        list every game Veneer found
     \\  add <exe> [--name NAME] [--args ARGS]
-    \\                              add a game that Steam does not know
+    \\                              add a game that neither Steam nor Heroic knows
     \\  remove <game>               remove a game added with `add`
     \\  show <game>                 what Veneer knows about a game, and its settings
     \\  set <game> key=value...     change a game's settings and save them
@@ -130,7 +130,7 @@ pub const usage =
     \\  help                        show this text
     \\  version                     print the version
     \\
-    \\A game is named by its id (from `list`), its Steam app id, or its name.
+    \\A game is named by its id (from `list`), its Steam or store id, or its name.
     \\
     \\Settings:
     \\  runner=auto|native|<Proton name>|</path/to/wine>

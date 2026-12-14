@@ -6,6 +6,8 @@ const game_mod = @import("../library/game.zig");
 const Game = game_mod.Game;
 const Platform = game_mod.Platform;
 const steam = @import("../library/steam.zig");
+const heroic = @import("../library/heroic.zig");
+const legendary = @import("legendary.zig");
 const proton = @import("../runner/proton.zig");
 const paths = @import("../paths.zig");
 const choices_mod = @import("../config/choices.zig");
@@ -146,7 +148,11 @@ pub fn compose(
 ) !Outcome {
     const exe = game.exe orelse return error.NoExecutable;
     const home = env.get("HOME") orelse "/";
-    const kind = runnerKind(choices.runner);
+    const heroic_tool = heroicTool(io, game);
+    var kind = runnerKind(choices.runner);
+    if (kind == .auto and game.platform == .windows) if (heroic_tool) |t| if (t.kind == .wine) {
+        kind = .{ .wine = t.bin };
+    };
 
     var runner: plan.Runner = undefined;
     var runner_name: []const u8 = undefined;
@@ -157,23 +163,29 @@ pub fn compose(
         runner_name = "native";
     } else switch (kind) {
         .wine => |binary| {
-            const prefix = try ownPrefix(arena, io, env, game, over.dry_run);
+            const prefix = try prefixFor(arena, io, env, game, .wine, over.dry_run);
             runner = .{ .wine = .{ .binary = binary, .prefix = prefix } };
             runner_name = binary;
-            native_dlls = translators.setUp(arena, arena, io, env, binary, prefix, over.dry_run, over.job) catch |err| blk: {
-                std.log.warn("DirectX games may fall back to WineD3D: {s}", .{translators.explain(err) orelse @errorName(err)});
-                break :blk &.{};
-            };
+            if (heroicPrefix(game, .wine) == null or try translators.mayInstallInto(arena, io, prefix)) {
+                native_dlls = translators.setUp(arena, arena, io, env, binary, prefix, over.dry_run, over.job) catch |err| blk: {
+                    std.log.warn("DirectX games may fall back to WineD3D: {s}", .{translators.explain(err) orelse @errorName(err)});
+                    break :blk &.{};
+                };
+            }
         },
         else => {
             const locations = try steam.locate(arena, io, home);
-            if (locations.len == 0) return error.NoSteam;
-            const tools = try proton.discover(arena, io, locations);
+            const tools = try proton.discover(arena, io, locations, try heroic.protonDirs(arena, env));
             const wanted: ?[]const u8 = switch (kind) {
                 .named => |n| n,
                 else => if (game.steam) |s| s.compat_tool else null,
             };
-            const tool = proton.forGame(tools, wanted) orelse return error.NoProton;
+            const from_heroic: ?proton.Tool = if (kind == .auto and heroic_tool != null) proton.fromScript(heroic_tool.?.bin) else null;
+            const tool = from_heroic orelse proton.forGame(tools, wanted) orelse
+                return if (locations.len == 0) error.NoSteam else error.NoProton;
+            if (kind == .auto and heroic_tool == null) if (game.heroic) |h| if (h.runner) |r| {
+                std.log.warn("{s}, which Heroic uses for this game, is missing; using {s}", .{ r.bin, tool.name });
+            };
             if (kind == .named and !std.mem.eql(u8, tool.name, kind.named) and
                 !(tool.internal != null and std.mem.eql(u8, tool.internal.?, kind.named)))
             {
@@ -198,8 +210,9 @@ pub fn compose(
                 .runtime = runtime,
             } else .{
                 .script = tool.script,
-                .compat_data = try ownPrefix(arena, io, env, game, over.dry_run),
-                .steam_root = locations[0].root,
+                .compat_data = try prefixFor(arena, io, env, game, .proton, over.dry_run),
+                .steam_root = if (locations.len > 0) locations[0].root else try std.fs.path.join(arena, &.{ home, ".steam", "steam" }),
+                .install_path = if (game.heroic != null) game.install_dir else null,
                 .runtime = runtime,
             } };
         },
@@ -236,6 +249,12 @@ pub fn compose(
     try args.appendSlice(arena, try plan.splitArgs(arena, game.args));
     try args.appendSlice(arena, try plan.splitArgs(arena, choices.args));
     try args.appendSlice(arena, over.extra_args);
+    var epic: legendary.Launch = .{};
+    if (game.heroic) |h| if (h.store == .epic) {
+        jobs.step(over.job, .launching, "signing in to Epic");
+        epic = try legendary.launch(arena, io, env, h.root, h.app_id, over.dry_run);
+        try args.appendSlice(arena, epic.args);
+    };
 
     var vars: std.ArrayList(plan.EnvVar) = .empty;
     try vars.append(arena, .{ .name = stop.env_name, .value = game.id });
@@ -267,7 +286,12 @@ pub fn compose(
     const overlay_vars: []const plan.EnvVar = if (game.steam) |s| try steam_overlay.vars(arena, io, s.root, s.app_id, preload) else &.{};
     try vars.appendSlice(arena, overlay_vars);
     if (shimmed and overlay_vars.len == 0) try vars.append(arena, .{ .name = "LD_PRELOAD", .value = preload.? });
-    for (choices.env) |assignment| {
+    if (runner == .proton) if (game.heroic) |h| try vars.appendSlice(arena, &.{
+        .{ .name = "STEAM_COMPAT_APP_ID", .value = "0" },
+        .{ .name = "SteamAppId", .value = "0" },
+        .{ .name = "SteamGameId", .value = try std.fmt.allocPrint(arena, "heroic-{s}", .{h.app_id}) },
+    });
+    for (try std.mem.concat(arena, []const u8, &.{ game.env, choices.env })) |assignment| {
         const v = plan.parseEnvAssignment(assignment) orelse {
             std.log.warn("ignoring '{s}': not NAME=value", .{assignment});
             continue;
@@ -282,11 +306,12 @@ pub fn compose(
         .overlay = h.overlay,
         .exe = exe,
         .args = args.items,
-        .workdir = game.workdir orelse std.fs.path.dirname(exe) orelse game.install_dir,
+        .workdir = game.workdir orelse epic.workdir orelse std.fs.path.dirname(exe) orelse game.install_dir,
         .app_id = if (game.steam) |s| s.app_id else null,
         .runner = runner,
         .wrappers = wrappers,
         .env = vars.items,
+        .secret = epic.secret,
     };
     var setup: ?plan.Input = null;
     if (prefix) |dir| {
@@ -319,6 +344,26 @@ fn prefixDir(runner: plan.Runner) ?[]const u8 {
     };
 }
 
+fn heroicTool(io: Io, game: Game) ?game_mod.HeroicRunner {
+    const h = game.heroic orelse return null;
+    const runner = h.runner orelse return null;
+    Io.Dir.cwd().access(io, runner.bin, .{}) catch return null;
+    return runner;
+}
+
+pub fn heroicPrefix(game: Game, kind: game_mod.HeroicRunner.Kind) ?[]const u8 {
+    const h = game.heroic orelse return null;
+    if (h.prefix.len == 0) return null;
+    if (h.runner) |r| if (r.kind != kind) return null;
+    return h.prefix;
+}
+
+fn prefixFor(arena: Allocator, io: Io, env: *const Environ.Map, game: Game, kind: game_mod.HeroicRunner.Kind, dry_run: bool) ![]const u8 {
+    const prefix = heroicPrefix(game, kind) orelse return ownPrefix(arena, io, env, game, dry_run);
+    if (!dry_run) try Io.Dir.cwd().createDirPath(io, prefix);
+    return prefix;
+}
+
 fn ownPrefix(arena: Allocator, io: Io, env: *const Environ.Map, game: Game, dry_run: bool) ![]const u8 {
     const data = try paths.dir(arena, env, .data);
     const prefix = try std.fs.path.join(arena, &.{ data, "prefixes", try choices_mod.slug(arena, game.id) });
@@ -335,9 +380,9 @@ fn steamRuntime(arena: Allocator, io: Io, game: Game) !?[]const u8 {
 
 pub fn explain(err: anyerror) ?[]const u8 {
     return switch (err) {
-        error.NoExecutable => "Veneer does not know this game's executable (Steam's appinfo has no launch entry for this platform)",
+        error.NoExecutable => "Veneer does not know this game's executable (its store names none for this platform)",
         error.NoProton => "no Proton is installed: install Proton Experimental from Steam, or pick a Wine binary",
-        error.NoSteam => "no Steam install found, and Proton comes from Steam: pick a Wine binary instead",
+        error.NoSteam => "no Proton and no Steam install found: install Proton from Steam or Heroic, or pick a Wine binary",
         error.NoGamescope => "gamescope is not on PATH: install it with your package manager, or choose the normal display",
         error.OptiScalerNeedsWine => "OptiScaler is a Windows DLL: it works only for Windows games under Proton or Wine",
         error.OptiScalerNotSet => "choose an extracted OptiScaler release first (`veneer optiscaler <folder>`, or the button on the game page)",
@@ -363,4 +408,21 @@ test "the runner choice reads as auto, native, a Wine path, or a tool name" {
     try testing.expect(runnerKind("native") == .native);
     try testing.expectEqualStrings("/opt/wine/bin/wine", runnerKind("/opt/wine/bin/wine").wine);
     try testing.expectEqualStrings("GE-Proton9-20", runnerKind("GE-Proton9-20").named);
+}
+
+test "a Heroic prefix serves only the kind of runner that Heroic keeps there" {
+    var game: Game = .{
+        .id = "gog:1",
+        .name = "G",
+        .source = .heroic,
+        .platform = .windows,
+        .install_dir = "/g",
+        .heroic = .{ .store = .gog, .app_id = "1", .root = "/h", .prefix = "/p", .runner = .{ .kind = .proton, .bin = "/t/proton" } },
+    };
+    try testing.expectEqualStrings("/p", heroicPrefix(game, .proton).?);
+    try testing.expect(heroicPrefix(game, .wine) == null);
+    game.heroic.?.runner = null;
+    try testing.expectEqualStrings("/p", heroicPrefix(game, .wine).?);
+    game.heroic = null;
+    try testing.expect(heroicPrefix(game, .proton) == null);
 }

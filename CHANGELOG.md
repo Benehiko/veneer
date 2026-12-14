@@ -7,6 +7,12 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- Games installed through Heroic (Epic, GOG, Amazon and games you added
+  there) show in the library, native or Flatpak. They start with the Proton
+  or Wine, the prefix and the settings you chose in Heroic, so saves carry
+  over. Epic games sign in with your Heroic account.
+- `make veneer-proton` installs the Venus translators as a Proton build
+  named `veneer-proton`, which Steam, Heroic and Veneer all list.
 - Veneer installs VKD3D-Proton 3.2 instead of 3.0.1.
 - The VKD3D-Proton build for Venus on MoltenVK handles pixel shaders
   that write to integer render targets, sparse buffers, and 10:10:10:2

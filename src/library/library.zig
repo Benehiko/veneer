@@ -5,11 +5,13 @@ const Environ = std.process.Environ;
 const paths = @import("../paths.zig");
 const steam = @import("steam.zig");
 const manual = @import("manual.zig");
+const heroic = @import("heroic.zig");
 pub const Game = @import("game.zig").Game;
 
 pub fn scan(arena: Allocator, io: Io, env: *const Environ.Map) ![]Game {
     var games: std.ArrayList(Game) = .empty;
     if (env.get("HOME")) |home| try steam.scan(arena, io, home, &games);
+    try heroic.scan(arena, io, env, &games);
 
     const config_dir = try paths.dir(arena, env, .config);
     const file = manual.load(arena, io, config_dir) catch |err| blk: {
@@ -33,6 +35,9 @@ pub fn find(games: []const Game, query: []const u8) Lookup {
         if (std.mem.eql(u8, g.id, query)) return .{ .one = g };
         if (g.steam) |s| {
             if (std.mem.eql(u8, s.app_id, query)) return .{ .one = g };
+        }
+        if (g.heroic) |h| {
+            if (std.mem.eql(u8, h.app_id, query)) return .{ .one = g };
         }
     }
     for (games) |g| {
@@ -72,4 +77,5 @@ test "lookup tries id, app id, exact name, then a unique name fragment" {
 test {
     _ = steam;
     _ = manual;
+    _ = heroic;
 }

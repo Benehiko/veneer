@@ -42,6 +42,7 @@ of the launch tests. `execute` spawns the result and logs it.
 | `src/library/vdf.zig` | text VDF/ACF parser |
 | `src/library/appinfo.zig` | Steam's binary `appcache/appinfo.vdf` (v27–v29): names, app types, launch entries |
 | `src/library/steam.zig` | Steam roots, `libraryfolders.vdf`, app manifests, compat-tool mapping, cover art |
+| `src/library/heroic.zig` | games installed through Heroic: its stores' lists, per-game settings and cached cover art |
 | `src/library/manual.zig` | games the player adds, in `library.zon` |
 | `src/library/cache.zig` | the last scan, so the window opens at once |
 | `src/runner/proton.zig` | Proton discovery and Steam's tool aliases |
@@ -55,6 +56,7 @@ of the launch tests. `execute` spawns the result and logs it.
 | `src/gui/theme.zig` | the arcade theme, matching the website |
 | `src/config/` | per-game choices, global settings, the ZON file helper |
 | `src/launch/` | `compose`, `plan`, `gamescope`, `display`, `steam_client`, `execute`, `launcher` |
+| `src/launch/legendary.zig` | an Epic game's sign-in arguments, from the Legendary that Heroic ships |
 | `src/hooks/overlay.zig` | the private overlay mount (`veneer __overlay`) |
 | `src/hooks/optiscaler.zig` | staging an OptiScaler release into a game's overlay |
 | `src/hooks/anticheat.zig` | EasyAntiCheat and BattlEye detection |
@@ -73,6 +75,7 @@ of the launch tests. `execute` spawns the result and logs it.
 | `data/translators.tsv` | DXVK and VKD3D-Proton releases Veneer will install, with their SHA-256 |
 | `patches/dxvk/`, `patches/vkd3d-proton/` | Veneer's changes to DXVK and VKD3D-Proton for Venus on MoltenVK; see [translators.md](translators.md) |
 | `tools/build-translators.sh` | builds the patched releases (`make translators`) |
+| `tools/install-veneer-proton.sh` | installs them in a copy of Proton named `veneer-proton` (`make veneer-proton`) |
 | `data/veneer.desktop`, `data/veneer.svg` | the desktop entry and icon |
 | `data/veneer.png` | the icon at 256 px, embedded as the window icon; `make icon` renders it from the SVG |
 
@@ -85,7 +88,7 @@ Nothing goes in a game's install.
 | `$XDG_CONFIG_HOME/veneer/settings.zon` | global settings: the OptiScaler release folder |
 | `$XDG_CONFIG_HOME/veneer/library.zon` | games added by hand |
 | `$XDG_CONFIG_HOME/veneer/games/<id>.zon` | each game's choices |
-| `$XDG_DATA_HOME/veneer/prefixes/<id>` | Wine prefixes for games Steam does not own |
+| `$XDG_DATA_HOME/veneer/prefixes/<id>` | Wine prefixes for games that have none from Steam or Heroic |
 | `$XDG_DATA_HOME/veneer/translators/<name>-<tag>` | unpacked DXVK and VKD3D-Proton releases |
 | `$XDG_DATA_HOME/veneer/overlay/<id>/{upper,work}` | each game's overlay layer |
 | `$XDG_DATA_HOME/veneer/fex-vulkan-thunk.json` | the FEX config that turns on the Vulkan thunk in a Venus guest |
@@ -116,6 +119,16 @@ dependency.
   `library_600x900.jpg`, `library_capsule.jpg`, `library_header.jpg` and
   `header.jpg` found in `<appid>/`, the older flat `<appid>_<name>`, or a
   hashed subfolder of `<appid>/`, which newer Steam clients use.
+- **Heroic:** `$XDG_CONFIG_HOME/heroic` and Flatpak's
+  `~/.var/app/com.heroicgameslauncher.hgl/config/heroic`. Epic, GOG and
+  Amazon games come from each store's `installed.json`, and games the
+  player added from `sideload_apps/library.json`. A game whose folder is
+  gone, a DLC or a macOS build is left out. The executable comes from
+  Legendary's list for Epic, the primary task in `goggame-<id>.info` (or
+  `start.sh` on Linux) for GOG, and `fuel.json` for Amazon; Veneer finds it
+  on disk whatever its case. Cover art is the copy Heroic cached, named by
+  the SHA-256 of its URL. Ids are `epic:`, `gog:`, `amazon:` or `sideload:`
+  and the store's own id.
 - **Added games:** the executable's header decides the platform (`MZ` is
   Windows; ELF or `#!` is Linux). The id is a hash of the path.
 
@@ -123,10 +136,10 @@ dependency.
 
 | Choice | Meaning |
 | --- | --- |
-| `auto` | Steam's mapping for the app (`CompatToolMapping` in `config/config.vdf`), then the global default, then the newest official numbered Proton; Linux games run natively |
-| a Proton name | a directory name or internal name from `compatibilitytools.d`, `/usr/share/steam/compatibilitytools.d` or any library's `steamapps/common` |
+| `auto` | for a Heroic game, the Proton or Wine Heroic uses for it; otherwise Steam's mapping for the app (`CompatToolMapping` in `config/config.vdf`), then the global default, then the newest official numbered Proton; Linux games run natively |
+| a Proton name | a directory name or internal name from `compatibilitytools.d`, `/usr/share/steam/compatibilitytools.d`, any library's `steamapps/common` or Heroic's `tools/proton` |
 | `native` | Linux games only; Steam games run through the scout runtime's `run.sh` when present |
-| a path to `wine` | Wine with a prefix of the game's own |
+| a path to `wine` | Wine with a prefix of the game's own, or Heroic's when Heroic runs the game with Wine |
 
 Steam games run as Steam runs them: the `proton` script with
 `waitforexitandrun` and the `STEAM_COMPAT_*` variables, in the game's own
@@ -142,7 +155,7 @@ library, prefixes the runtime manifest's `commandline` (such as
 runtime is not installed, Veneer warns and runs Proton without it. Veneer also sets what Steam sets for its overlay:
 both `gameoverlayrenderer.so` builds in `LD_PRELOAD` (after any the player
 already has), `SteamOverlayGameId`, and
-`ENABLE_VK_LAYER_VALVE_steam_overlay_1=1` for Steam's Vulkan overlay layer. Games Steam does not own get a prefix under
+`ENABLE_VK_LAYER_VALVE_steam_overlay_1=1` for Steam's Vulkan overlay layer. Games you add get a prefix under
 `$XDG_DATA_HOME/veneer/prefixes`. Steam games need the client for their DRM,
 so Veneer starts `steam -silent` first if `~/.steam/steam.pid` names no
 running Steam. `veneer install-proton` and the window's button send
@@ -156,11 +169,38 @@ update-running (256), update-paused (512) or update-started (1024). The
 window then rescans; if no manifest appears within five minutes, Veneer
 says so and stops following.
 
+### Heroic games
+
+Veneer reads a game's settings from Heroic's `GamesConfig/<id>.json`, with
+`config.json` for what that leaves out: the Wine prefix, the Proton or Wine
+build, another executable, arguments and environment variables. The game
+thus keeps the saves it made under Heroic. Heroic's prefix serves only the
+kind of runner Heroic keeps there: a game Heroic runs with Proton gets a
+prefix of Veneer's own if you pick a Wine binary, and the reverse. If the
+build Heroic names is gone, Veneer warns and picks one as it would for
+Steam. Veneer never writes Heroic's settings; Legendary renews its own login
+as it does under Heroic.
+
+Under Proton these games get `STEAM_COMPAT_APP_ID=0`, `SteamAppId=0` and
+`SteamGameId=heroic-<id>`, as Heroic sets them; GE-Proton otherwise guesses
+an app id from the prefix path.
+
+Epic games expect a one-time sign-in code. At launch Veneer runs
+`legendary launch <id> --json --skip-version-check` with Heroic's account
+(`LEGENDARY_CONFIG_PATH`) and adds the arguments it prints. It looks for
+Legendary at Heroic's `altLegendaryBin`, inside the Heroic install, then on
+`PATH`. If the sign-in fails, Veneer warns and starts the game offline. The
+code is hidden in the log. `--dry-run` asks Legendary with `--offline`, so
+it signs in to nothing.
+
+Heroic's wrappers, scripts and cloud-save sync do not run.
+
 ### Custom Wine
 
 A game whose runner is a path to `wine` gets a prefix under
-`$XDG_DATA_HOME/veneer/prefixes`. Plain Wine draws DirectX through WineD3D,
-so before the first launch Veneer:
+`$XDG_DATA_HOME/veneer/prefixes`, unless Heroic already runs it with Wine.
+In a prefix Heroic has set up, Veneer leaves DXVK and VKD3D-Proton to
+Heroic. Plain Wine draws DirectX through WineD3D, so before the first launch Veneer:
 
 1. downloads the DXVK and VKD3D-Proton releases pinned in
    `data/translators.tsv`, checks each against its SHA-256, and unpacks it

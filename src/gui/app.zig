@@ -9,6 +9,7 @@ const library = @import("../library/library.zig");
 const Game = library.Game;
 const manual = @import("../library/manual.zig");
 const steam = @import("../library/steam.zig");
+const heroic = @import("../library/heroic.zig");
 const proton = @import("../runner/proton.zig");
 const paths = @import("../paths.zig");
 const choices_mod = @import("../config/choices.zig");
@@ -517,7 +518,7 @@ const App = struct {
         defer inner.deinit();
 
         dvui.labelNoFmt(@src(), game.name, .{}, .{ .font = .theme(.title), .max_size_content = .width(panel_w) });
-        dvui.label(@src(), "{s} game, from {s}", .{ if (game.platform == .windows) "Windows" else "Linux", if (game.source == .steam) "Steam" else "your library" }, .{});
+        dvui.label(@src(), "{s} game, from {s}", .{ if (game.platform == .windows) "Windows" else "Linux", game.origin() }, .{});
 
         const found: []const rules.Verdict = if (lib.probed) launcher.checks(frame_arena, lib.facts, lib.table, sel.choices, .{}, game.platform) catch &.{} else &.{};
         const blocked = rules.worst(found) == .@"error";
@@ -776,7 +777,7 @@ fn scanWorker(app: *App) void {
 
     if (app.env.get("HOME")) |home| {
         if (steam.locate(a, app.io, home)) |locations| {
-            if (proton.discover(a, app.io, locations)) |tools| {
+            if (proton.discover(a, app.io, locations, heroic.protonDirs(a, app.env) catch &.{})) |tools| {
                 if (a.alloc([]const u8, tools.len)) |names| {
                     for (tools, names) |t, *n| n.* = t.name;
                     lib.tools = names;
