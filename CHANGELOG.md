@@ -20,7 +20,8 @@ takes its notes from the section that names the version, or from
   Onimusha: Way of the Sword, use all three.
 - The DXVK build for Venus on MoltenVK compiles shaders in the background,
   so DirectX 8 to 11 games freeze far less when something new comes into
-  view. An object can appear a moment late instead. Run `make translators`
+  view. The picture can hold still for a moment instead, and an object
+  whose shader takes longer can appear late. Run `make translators`
   and `make veneer-proton` again to get it.
 - The menu entry starts Veneer even when `~/.local/bin` is not on the
   desktop's `PATH`. Install a release with the new `install.sh`, which
