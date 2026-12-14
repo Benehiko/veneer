@@ -18,6 +18,8 @@ pub const thunk_config =
     \\
 ;
 
+pub const async_pipelines: plan.EnvVar = .{ .name = "DXVK_CONFIG", .value = "dxvk.enableAsyncPipelines = True" };
+
 const thunk_config_name = "fex-vulkan-thunk.json";
 
 pub const Hooks = struct {
@@ -53,7 +55,11 @@ pub fn forLaunch(
             std.log.warn("vulkan-thunk is on, but {s} is missing; install FEX's thunks", .{thunk_guest_lib});
         }
     }
-    return .{ .libs = libs, .vars = try thunkVars(arena, env, player_env, config) };
+    const vars = try std.mem.concat(arena, plan.EnvVar, &.{
+        try untaken(arena, env, player_env, &.{async_pipelines}),
+        try thunkVars(arena, env, player_env, config),
+    });
+    return .{ .libs = libs, .vars = vars };
 }
 
 pub fn thunkVars(
@@ -69,6 +75,15 @@ pub fn thunkVars(
         .{ .name = "VKD3D_SHADER_MODEL", .value = "6_6" },
     };
     if (taken(env, player_env, wanted[0].name)) return &.{};
+    return untaken(arena, env, player_env, &wanted);
+}
+
+fn untaken(
+    arena: Allocator,
+    env: *const Environ.Map,
+    player_env: []const []const u8,
+    wanted: []const plan.EnvVar,
+) Allocator.Error![]const plan.EnvVar {
     var out: std.ArrayList(plan.EnvVar) = .empty;
     for (wanted) |v| {
         if (!taken(env, player_env, v.name)) try out.append(arena, v);
@@ -145,6 +160,20 @@ test "a render node whose virtio device runs virtio_gpu is a Venus guest" {
     try testing.expect(virtioGpu(testing.io, try std.fs.path.join(a, &.{ root, "mmio" })));
     try testing.expect(!virtioGpu(testing.io, try std.fs.path.join(a, &.{ root, "amd" })));
     try testing.expect(!virtioGpu(testing.io, try std.fs.path.join(a, &.{ root, "missing" })));
+}
+
+test "background pipelines yield to the player's own DXVK settings" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = Environ.Map.init(a);
+
+    const on = try untaken(a, &env, &.{}, &.{async_pipelines});
+    try testing.expectEqual(@as(usize, 1), on.len);
+    try testing.expectEqual(@as(usize, 0), (try untaken(a, &env, &.{"DXVK_CONFIG=dxgi.maxFrameRate = 30"}, &.{async_pipelines})).len);
+
+    try env.put("DXVK_CONFIG", "");
+    try testing.expectEqual(@as(usize, 0), (try untaken(a, &env, &.{}, &.{async_pipelines})).len);
 }
 
 test "the thunk variables yield to the player's own" {

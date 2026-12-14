@@ -1,0 +1,293 @@
+From: Veneer <veneer@users.noreply.github.com>
+Subject: Compile graphics pipelines in the background on request
+
+Venus on MoltenVK lacks VK_EXT_graphics_pipeline_library, so DXVK compiles
+each new pipeline on the thread that draws. Metal takes long enough for the
+game to freeze every time something new comes into view.
+
+dxvk.enableAsyncPipelines, off by default, hands the pipeline to a worker
+and skips its draws until it is ready. Three kinds of draw never go missing:
+those that write storage or stream output, those to an image that was not
+rendered to in the last few frames, since nothing would make up for a
+skipped one, and those past 128 pending pipelines, since a game that
+compiles its shaders behind a loading screen would otherwise start with an
+empty scene. Past that limit the thread waits for the workers instead of
+compiling, because a compile on Venus's main ring holds up every command
+behind it.
+---
+diff --git a/dxvk.conf b/dxvk.conf
+index 1c58703..39fcea4 100644
+--- a/dxvk.conf
++++ b/dxvk.conf
+@@ -438,6 +438,18 @@
+ # dxvk.numCompilerThreads = 0
+ 
+ 
++# Compiles pipelines in the background if pipeline libraries are unsupported
++#
++# Draws are skipped until their pipeline is ready. This avoids stalls the
++# first time an object is drawn, but the object may appear late. Draws still
++# wait for their pipeline if many others are pending, or if they go to an
++# image that is not redrawn every few frames.
++#
++# Supported values: True, False
++
++# dxvk.enableAsyncPipelines = False
++
++
+ # Toggles raw SSBO usage.
+ #
+ # Uses storage buffers to implement raw and structured buffer
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+index 7c6a4c8..d9802f7 100644
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -6835,7 +6835,8 @@ namespace dxvk {
+                 DxvkContextFlag::GpIndependentSets);
+ 
+     // Retrieve and bind actual Vulkan pipeline handle
+-    auto pipelineInfo = m_state.gp.pipeline->getPipelineHandle(m_state.gp.state);
++    auto pipelineInfo = m_state.gp.pipeline->getPipelineHandle(
++      m_state.gp.state, m_state.om.targetsAreRedrawn);
+ 
+     if (unlikely(!pipelineInfo.handle))
+       return false;
+@@ -7671,6 +7672,14 @@ namespace dxvk {
+         m_state.gp.state.omSwizzle[i] = DxvkOmAttachmentSwizzle(mapping);
+       }
+ 
++      // Find out whether a skipped draw would be made up for soon
++      m_state.om.targetsAreRedrawn = fbInfo.numAttachments() > 0;
++
++      for (uint32_t i = 0; i < fbInfo.numAttachments(); i++) {
++        if (!fbInfo.getAttachment(i).view->image()->trackRenderTargetUse(m_frameCount))
++          m_state.om.targetsAreRedrawn = false;
++      }
++
+       m_state.om.framebufferInfo = std::move(fbInfo);
+ 
+       m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
+diff --git a/src/dxvk/dxvk_context_state.h b/src/dxvk/dxvk_context_state.h
+index eb5e5a7..d973031 100644
+--- a/src/dxvk/dxvk_context_state.h
++++ b/src/dxvk/dxvk_context_state.h
+@@ -164,6 +164,7 @@ namespace dxvk {
+     VkOffset2D          renderAreaLo = { };
+     VkOffset2D          renderAreaHi = { };
+     VkBool32            renderLayered = VK_FALSE;
++    bool                targetsAreRedrawn = false;
+   };
+ 
+ 
+diff --git a/src/dxvk/dxvk_graphics.cpp b/src/dxvk/dxvk_graphics.cpp
+index 2be4d40..918d97f 100644
+--- a/src/dxvk/dxvk_graphics.cpp
++++ b/src/dxvk/dxvk_graphics.cpp
+@@ -1,5 +1,6 @@
+ #include <iomanip>
+ 
++#include "../util/util_sleep.h"
+ #include "../util/util_time.h"
+ 
+ #include "dxvk_device.h"
+@@ -1089,7 +1090,8 @@ namespace dxvk {
+ 
+ 
+   DxvkGraphicsPipelineHandle DxvkGraphicsPipeline::getPipelineHandle(
+-    const DxvkGraphicsPipelineStateInfo& state) {
++    const DxvkGraphicsPipelineStateInfo& state,
++          bool                           canSkipDraw) {
+     DxvkGraphicsPipelineInstance* instance = this->findInstance(state);
+ 
+     if (unlikely(!instance)) {
+@@ -1102,10 +1104,21 @@ namespace dxvk {
+       instance = this->findInstance(state);
+ 
+       if (!instance) {
++        DxvkPipelinePriority priority = DxvkPipelinePriority::Low;
++
+         // Keep pipeline object locked, at worst we're going to stall
+         // a state cache worker and the current thread needs priority.
+         bool canCreateBasePipeline = this->canCreateBasePipeline(state);
+-        instance = this->createInstance(state, canCreateBasePipeline);
++
++        if (!canCreateBasePipeline && canSkipDraw && this->canCompileAsync()) {
++          // Add an empty instance. The caller skips draws until
++          // a worker has written the pipeline handle.
++          m_stats->numGraphicsPipelines += 1;
++          instance = m_pipelines.add(state, VK_NULL_HANDLE, VK_NULL_HANDLE, computeAttachmentMask(state));
++          priority = DxvkPipelinePriority::High;
++        } else {
++          instance = this->createInstance(state, canCreateBasePipeline);
++        }
+ 
+         // Unlock here since we may dispatch the pipeline to a worker,
+         // which will then acquire it to increment the use counter.
+@@ -1113,11 +1126,43 @@ namespace dxvk {
+ 
+         // If necessary, compile an optimized pipeline variant
+         if (!instance->fastHandle.load())
+-          m_workers->compileGraphicsPipeline(this, state, DxvkPipelinePriority::Low);
++          m_workers->compileGraphicsPipeline(this, state, priority);
++
++        // Each queued pipeline leaves something out of the picture. Rather
++        // than show an empty scene, let the workers catch up.
++        if (priority == DxvkPipelinePriority::High)
++          this->waitForWorkers();
+       }
+     }
+ 
+-    return instance->getHandle();
++    DxvkGraphicsPipelineHandle handle = instance->getHandle();
++
++    if (unlikely(!handle.handle) && !canSkipDraw && this->canCompileAsync()) {
++      // An earlier draw that could be skipped left this pipeline to a
++      // worker. Wait for the worker, or compile it here if none has begun.
++      instance->fastHandle.store(this->getOptimizedPipeline(state));
++      handle = instance->getHandle();
++    }
++
++    return handle;
++  }
++
++
++  void DxvkGraphicsPipeline::waitForWorkers() const {
++    while (m_workers->isBacklogged())
++      Sleep::sleepFor(dxvk::high_resolution_clock::now(), std::chrono::milliseconds(1));
++  }
++
++
++  bool DxvkGraphicsPipeline::canCompileAsync() const {
++    // Never skip a draw that writes anything but its render targets.
++    // Workers do not compile at all if only base pipelines are wanted.
++    return m_device->config().enableAsyncPipelines
++        && m_device->config().enableGraphicsPipelineLibrary != Tristate::True
++        && m_shaders.fs != nullptr
++        && !m_flags.any(DxvkGraphicsPipelineFlag::HasRasterizerDiscard,
++                        DxvkGraphicsPipelineFlag::HasTransformFeedback,
++                        DxvkGraphicsPipelineFlag::HasStorageDescriptors);
+   }
+ 
+ 
+diff --git a/src/dxvk/dxvk_graphics.h b/src/dxvk/dxvk_graphics.h
+index 98eea48..10c544e 100644
+--- a/src/dxvk/dxvk_graphics.h
++++ b/src/dxvk/dxvk_graphics.h
+@@ -564,10 +564,13 @@ namespace dxvk {
+      * Retrieves a pipeline handle for the given pipeline
+      * state. If necessary, a new pipeline will be created.
+      * \param [in] state Pipeline state vector
++     * \param [in] canSkipDraw Whether the caller can skip the draw
++     *    and try again later if the pipeline is not compiled yet
+      * \returns Pipeline handle and handle type
+      */
+     DxvkGraphicsPipelineHandle getPipelineHandle(
+-      const DxvkGraphicsPipelineStateInfo&    state);
++      const DxvkGraphicsPipelineStateInfo&    state,
++            bool                              canSkipDraw);
+     
+     /**
+      * \brief Compiles a pipeline
+@@ -654,6 +657,10 @@ namespace dxvk {
+     DxvkGraphicsPipelineInstance* findInstance(
+       const DxvkGraphicsPipelineStateInfo& state);
+ 
++    void waitForWorkers() const;
++
++    bool canCompileAsync() const;
++
+     bool canCreateBasePipeline(
+       const DxvkGraphicsPipelineStateInfo& state) const;
+ 
+diff --git a/src/dxvk/dxvk_image.h b/src/dxvk/dxvk_image.h
+index 5dac215..88b025c 100644
+--- a/src/dxvk/dxvk_image.h
++++ b/src/dxvk/dxvk_image.h
+@@ -453,6 +453,25 @@ namespace dxvk {
+      */
+     ~DxvkImage();
+     
++    /**
++     * \brief Tracks use as a render target
++     *
++     * Must only be called from the CS thread.
++     * \param [in] frame Current frame number
++     * \returns \c true if an earlier frame also rendered to
++     *    this image, no more than a few frames ago
++     */
++    bool trackRenderTargetUse(uint64_t frame) {
++      constexpr uint64_t MaxFrameGap = 4u;
++
++      if (m_rtFrame != frame + 1u) {
++        m_rtRedrawn = m_rtFrame && frame + 1u - m_rtFrame <= MaxFrameGap;
++        m_rtFrame = frame + 1u;
++      }
++
++      return m_rtRedrawn;
++    }
++
+     /**
+      * \brief Image handle
+      * 
+@@ -874,6 +893,9 @@ namespace dxvk {
+ 
+     std::string                 m_debugName;
+ 
++    uint64_t                    m_rtFrame = 0u;
++    bool                        m_rtRedrawn = false;
++
+     void updateDebugName();
+ 
+     std::string createDebugName(const char* name) const;
+diff --git a/src/dxvk/dxvk_options.cpp b/src/dxvk/dxvk_options.cpp
+index 3d3342b..48f416d 100644
+--- a/src/dxvk/dxvk_options.cpp
++++ b/src/dxvk/dxvk_options.cpp
+@@ -6,6 +6,7 @@ namespace dxvk {
+     enableDebugUtils      = config.getOption<bool>    ("dxvk.enableDebugUtils",       false);
+     enableMemoryDefrag    = config.getOption<Tristate>("dxvk.enableMemoryDefrag",     Tristate::Auto);
+     numCompilerThreads    = config.getOption<int32_t> ("dxvk.numCompilerThreads",     0);
++    enableAsyncPipelines  = config.getOption<bool>    ("dxvk.enableAsyncPipelines",   false);
+     enableGraphicsPipelineLibrary = config.getOption<Tristate>("dxvk.enableGraphicsPipelineLibrary", Tristate::Auto);
+     enableDescriptorHeap  = config.getOption<Tristate>("dxvk.enableDescriptorHeap",   Tristate::Auto);
+     enableDescriptorBuffer = config.getOption<Tristate>("dxvk.enableDescriptorBuffer", Tristate::Auto);
+diff --git a/src/dxvk/dxvk_options.h b/src/dxvk/dxvk_options.h
+index bd16d67..63eafcf 100644
+--- a/src/dxvk/dxvk_options.h
++++ b/src/dxvk/dxvk_options.h
+@@ -21,6 +21,10 @@ namespace dxvk {
+     /// when using the state cache
+     int32_t numCompilerThreads = 0;
+ 
++    /// Compile pipelines on worker threads and skip
++    /// draws until they are ready, rather than stall
++    bool enableAsyncPipelines = false;
++
+     /// Enable graphics pipeline library
+     Tristate enableGraphicsPipelineLibrary = Tristate::Auto;
+ 
+diff --git a/src/dxvk/dxvk_pipemanager.h b/src/dxvk/dxvk_pipemanager.h
+index ff98243..df4b6c8 100644
+--- a/src/dxvk/dxvk_pipemanager.h
++++ b/src/dxvk/dxvk_pipemanager.h
+@@ -75,6 +75,20 @@ namespace dxvk {
+       return result;
+     }
+ 
++    /**
++     * \brief Checks whether too many pipelines are pending
++     *
++     * The limit keeps all workers busy, and is low enough
++     * that they can work through it within seconds.
++     * \returns \c true if the caller should not skip more draws
++     */
++    bool isBacklogged() const {
++      constexpr uint64_t MaxPending = 128u;
++
++      DxvkPipelineWorkerStats stats = getStats();
++      return stats.tasksTotal >= stats.tasksCompleted + MaxPending;
++    }
++
+     /**
+      * \brief Compiles a pipeline library
+      *

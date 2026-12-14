@@ -10,6 +10,7 @@ its header:
 | Patch | Change |
 | --- | --- |
 | `dxvk/0001-depth-clip-fallback` | A device without `VK_EXT_depth_clip_enable` uses depth clamp instead |
+| `dxvk/0002-async-pipelines` | With `dxvk.enableAsyncPipelines`, pipelines compile in the background instead of freezing the game |
 | `vkd3d-proton/0001-optional-xfb-queries` | A device without transform feedback queries loses stream output instead of failing |
 | `vkd3d-proton/0002-coarse-texel-alignment` | Without descriptor buffers, a device without single-texel alignment is accepted |
 | `vkd3d-proton/0003-query-resolve-words` | The query resolve shader loads plain words, which MoltenVK compiles |

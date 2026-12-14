@@ -18,6 +18,10 @@ takes its notes from the section that names the version, or from
   that write to integer render targets, sparse buffers, and 10:10:10:2
   integer vertex inputs. Recent Capcom RE Engine games, such as
   Onimusha: Way of the Sword, use all three.
+- The DXVK build for Venus on MoltenVK compiles shaders in the background,
+  so DirectX 8 to 11 games freeze far less when something new comes into
+  view. An object can appear a moment late instead. Run `make translators`
+  and `make veneer-proton` again to get it.
 - The menu entry starts Veneer even when `~/.local/bin` is not on the
   desktop's `PATH`. Install a release with the new `install.sh`, which
   also rebuilds a stale icon cache, or with `make install`.
