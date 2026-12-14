@@ -1,4 +1,4 @@
-.PHONY: hooks build test fmt run icon install uninstall tag release release-host publish translators clean prune-cache site serve
+.PHONY: hooks build test fmt run icon install uninstall tag release release-host publish translators veneer-proton clean prune-cache site serve
 
 hooks:
 	git config core.hooksPath .githooks
@@ -234,6 +234,11 @@ serve: site
 
 translators:
 	bash tools/build-translators.sh $(DIST)/translators
+
+PROTON ?=
+
+veneer-proton:
+	bash tools/install-veneer-proton.sh $(DIST)/translators $(if $(PROTON),"$(PROTON)")
 
 clean:
 	rm -rf .zig-cache zig-out $(DIST) $(SITE)
