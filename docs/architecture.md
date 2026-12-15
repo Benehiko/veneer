@@ -338,7 +338,7 @@ another launcher):
 | Hook | What it does |
 | --- | --- |
 | `libveneer-venus.so` in `LD_PRELOAD` | wraps `pthread_mutex_init`; a mutex the Venus driver creates without attributes becomes an adaptive one, which spins briefly before it sleeps. Other mutexes are untouched. Builds for `i386`, `x86_64` and `aarch64` sit in `lib/veneer/<arch>`; each process loads the one that matches it. |
-| `DXVK_CONFIG` | sets `dxvk.enableAsyncPipelines`, which Veneer's DXVK build ([translators.md](translators.md)) reads and stock DXVK ignores: a new shader compiles in the background and its object appears a moment late, instead of freezing the game. |
+| `DXVK_CONFIG` | sets `dxvk.enableAsyncPipelines`, which Veneer's DXVK build ([translators.md](translators.md)) reads and stock DXVK ignores: a new shader compiles in the background instead of freezing the game. The last complete frame stays on screen for up to 0.3 seconds meanwhile; after that the object is missing until its shader is ready. |
 | Vulkan thunk | on an `aarch64` system with FEX's `libvulkan-guest.so`, `FEX_APP_CONFIG` names `$XDG_DATA_HOME/veneer/fex-vulkan-thunk.json`, which turns on FEX's Vulkan thunk: x86 games then call the native `aarch64` Venus driver instead of an emulated one. Proton keeps its own FEX config only when `FEX_APP_CONFIG` is unset. The thunked driver needs `VKD3D_FEATURE_LEVEL=12_1` and `VKD3D_SHADER_MODEL=6_6`, or VKD3D-Proton rejects the device. |
 
 The thunk is off unless asked for, because it does not suit every game:

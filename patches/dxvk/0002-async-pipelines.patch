@@ -14,12 +14,17 @@ compiles its shaders behind a loading screen would otherwise start with an
 empty scene. Past that limit the thread waits for the workers instead of
 compiling, because a compile on Venus's main ring holds up every command
 behind it.
+
+A skipped draw would show: a game that lays down depth first leaves the
+object's outline filled with the clear color, so a character flashes
+white. While draws are missing, the last complete frame stays on screen for
+up to 0.3 seconds, which covers pipelines the driver has cached.
 ---
 diff --git a/dxvk.conf b/dxvk.conf
-index 1c58703..39fcea4 100644
+index 1c58703..a4ec951 100644
 --- a/dxvk.conf
 +++ b/dxvk.conf
-@@ -438,6 +438,18 @@
+@@ -438,6 +438,19 @@
  # dxvk.numCompilerThreads = 0
  
  
@@ -28,7 +33,8 @@ index 1c58703..39fcea4 100644
 +# Draws are skipped until their pipeline is ready. This avoids stalls the
 +# first time an object is drawn, but the object may appear late. Draws still
 +# wait for their pipeline if many others are pending, or if they go to an
-+# image that is not redrawn every few frames.
++# image that is not redrawn every few frames. While draws are missing, the
++# last complete frame stays on screen for up to 0.3 seconds.
 +#
 +# Supported values: True, False
 +
@@ -38,11 +44,108 @@ index 1c58703..39fcea4 100644
  # Toggles raw SSBO usage.
  #
  # Uses storage buffers to implement raw and structured buffer
+diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
+index 49bf2f6..1227b5c 100644
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -509,12 +509,14 @@ namespace dxvk {
+         ctx->ensureImageCompatibility(cSwapImage->image(), usage);
+       }
+ 
++      Rc<DxvkImageView> srcView = ctx->holdIncompleteFrame(cPresenter, cSwapImage);
++
+       // Blit the D3D back buffer onto the actual Vulkan
+       // swap chain and render the HUD if we have one.
+       auto contextObjects = ctx->beginExternalRendering();
+ 
+       cBlitter->present(contextObjects, cClearColor,
+-        cBackBuffer, cDstRect, cSwapImage, cSrcRect);
++        cBackBuffer, cDstRect, srcView, cSrcRect);
+ 
+       // Submit current command list and present
+       ctx->synchronizeWsi(cSync);
+diff --git a/src/d3d9/d3d9_swapchain.cpp b/src/d3d9/d3d9_swapchain.cpp
+index d672f11..c7b3778 100644
+--- a/src/d3d9/d3d9_swapchain.cpp
++++ b/src/d3d9/d3d9_swapchain.cpp
+@@ -904,11 +904,13 @@ namespace dxvk {
+           ctx->ensureImageCompatibility(cSrcView->image(), usage);
+         }
+ 
++        Rc<DxvkImageView> srcView = ctx->holdIncompleteFrame(cPresenter, cSrcView);
++
+         // Blit back buffer onto Vulkan swap chain
+         auto contextObjects = ctx->beginExternalRendering();
+ 
+         cBlitter->present(contextObjects, VkClearColorValue(),
+-          cDstView, cDstRect, cSrcView, cSrcRect);
++          cDstView, cDstRect, srcView, cSrcRect);
+ 
+         // Submit command list and present
+         ctx->synchronizeWsi(cSync);
 diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
-index 7c6a4c8..d9802f7 100644
+index 7c6a4c8..4d9f6d2 100644
 --- a/src/dxvk/dxvk_context.cpp
 +++ b/src/dxvk/dxvk_context.cpp
-@@ -6835,7 +6835,8 @@ namespace dxvk {
+@@ -137,6 +137,57 @@ namespace dxvk {
+   }
+ 
+ 
++  Rc<DxvkImageView> DxvkContext::holdIncompleteFrame(
++    const Rc<Presenter>&              presenter,
++    const Rc<DxvkImageView>&          frame) {
++    // Long enough for pipelines that the driver has cached
++    constexpr auto MaxHoldTime = std::chrono::milliseconds(300);
++
++    if (!m_device->config().enableAsyncPipelines)
++      return frame;
++
++    const auto& info = frame->image()->info();
++
++    bool canHold = m_heldFrame != nullptr
++      && m_heldPresenter == presenter
++      && m_heldFrame->info().format == frame->info().format
++      && m_heldFrame->image()->info().format == info.format
++      && m_heldFrame->image()->info().extent == info.extent
++      && m_heldFrame->image()->info().sampleCount == info.sampleCount;
++
++    if (std::exchange(m_drawsSkipped, false)) {
++      auto now = dxvk::high_resolution_clock::now();
++
++      if (!std::exchange(m_isHolding, true))
++        m_holdStart = now;
++
++      return canHold && now - m_holdStart < MaxHoldTime ? m_heldFrame : frame;
++    }
++
++    m_isHolding = false;
++
++    if (!canHold) {
++      DxvkImageCreateInfo imageInfo = info;
++      imageInfo.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++      imageInfo.stages |= VK_PIPELINE_STAGE_TRANSFER_BIT;
++      imageInfo.access |= VK_ACCESS_TRANSFER_WRITE_BIT;
++      imageInfo.sharing = DxvkSharedHandleInfo();
++      imageInfo.debugName = "Held frame";
++
++      m_heldPresenter = presenter;
++      m_heldFrame = m_device->createImage(imageInfo,
++        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)->createView(frame->info());
++    }
++
++    VkImageSubresourceLayers dstLayers = vk::pickSubresourceLayers(m_heldFrame->imageSubresources(), 0u);
++    VkImageSubresourceLayers srcLayers = vk::pickSubresourceLayers(frame->imageSubresources(), 0u);
++
++    this->copyImage(m_heldFrame->image(), dstLayers, VkOffset3D(),
++      frame->image(), srcLayers, VkOffset3D(), info.extent);
++    return frame;
++  }
++
++
+   void DxvkContext::beginLatencyTracking(
+     const Rc<DxvkLatencyTracker>&     tracker,
+           uint64_t                    frameId) {
+@@ -6835,10 +6886,13 @@ namespace dxvk {
                  DxvkContextFlag::GpIndependentSets);
  
      // Retrieve and bind actual Vulkan pipeline handle
@@ -50,9 +153,15 @@ index 7c6a4c8..d9802f7 100644
 +    auto pipelineInfo = m_state.gp.pipeline->getPipelineHandle(
 +      m_state.gp.state, m_state.om.targetsAreRedrawn);
  
-     if (unlikely(!pipelineInfo.handle))
+-    if (unlikely(!pipelineInfo.handle))
++    if (unlikely(!pipelineInfo.handle)) {
++      m_drawsSkipped = true;
        return false;
-@@ -7671,6 +7672,14 @@ namespace dxvk {
++    }
+ 
+     m_cmd->cmdBindPipeline(DxvkCmdBuffer::ExecBuffer,
+       VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineInfo.handle);
+@@ -7671,6 +7725,14 @@ namespace dxvk {
          m_state.gp.state.omSwizzle[i] = DxvkOmAttachmentSwizzle(mapping);
        }
  
@@ -67,6 +176,46 @@ index 7c6a4c8..d9802f7 100644
        m_state.om.framebufferInfo = std::move(fbInfo);
  
        m_flags.set(DxvkContextFlag::GpDirtyPipelineState);
+diff --git a/src/dxvk/dxvk_context.h b/src/dxvk/dxvk_context.h
+index 2d73c55..830f3da 100644
+--- a/src/dxvk/dxvk_context.h
++++ b/src/dxvk/dxvk_context.h
+@@ -67,6 +67,21 @@ namespace dxvk {
+      */
+     void endFrame();
+ 
++    /**
++     * \brief Hides a frame that has draws missing
++     *
++     * Draws are missing if their pipelines still compile in the
++     * background. Must be called once for each present operation,
++     * after the last draw and before presenting.
++     * \param [in] presenter Presenter that shows the frame
++     * \param [in] frame The frame to present
++     * \returns The last complete frame if draws are missing,
++     *    unless that has been going on for too long
++     */
++    Rc<DxvkImageView> holdIncompleteFrame(
++      const Rc<Presenter>&              presenter,
++      const Rc<DxvkImageView>&          frame);
++
+     /**
+      * \brief Begins latency tracking
+      *
+@@ -1337,6 +1352,13 @@ namespace dxvk {
+     DxvkObjects*            m_common;
+ 
+     uint64_t                m_frameCount = 0u;
++
++    bool                    m_drawsSkipped = false;
++    bool                    m_isHolding = false;
++    Rc<Presenter>           m_heldPresenter;
++    Rc<DxvkImageView>       m_heldFrame;
++    dxvk::high_resolution_clock::time_point m_holdStart = { };
++
+     std::pair<uint64_t, uint64_t> m_framesToCapture = {};
+ 
+     uint64_t                m_trackingId = 0u;
 diff --git a/src/dxvk/dxvk_context_state.h b/src/dxvk/dxvk_context_state.h
 index eb5e5a7..d973031 100644
 --- a/src/dxvk/dxvk_context_state.h
