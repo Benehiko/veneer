@@ -134,6 +134,7 @@ fn writeChoices(out: *Io.Writer, c: choices_mod.Choices) !void {
     if (c.args.len > 0) try out.print("  args       {s}\n", .{c.args});
     if (c.gamescope_args.len > 0) try out.print("  gamescope  {s}\n", .{c.gamescope_args});
     if (c.vulkan_thunk) try out.print("  vulkan-thunk on\n", .{});
+    if (c.hud) try out.print("  hud        on\n", .{});
     for (c.env) |e| try out.print("  env        {s}\n", .{e});
 }
 

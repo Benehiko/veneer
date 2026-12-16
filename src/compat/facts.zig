@@ -3,6 +3,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const gamescope = @import("../launch/gamescope.zig");
 const vulkan = @import("vulkan.zig");
+const venus = @import("../hooks/venus.zig");
 
 pub const Version = struct {
     major: u32,
@@ -66,6 +67,7 @@ pub const Facts = struct {
     rocm_present: bool = false,
     userns: bool = false,
     gamescope: gamescope.Caps = .{},
+    vulkan_thunk: bool = false,
 
     pub fn primaryDevice(self: Facts) ?vulkan.Device {
         for (self.vk) |d| {
@@ -156,6 +158,7 @@ pub fn probe(arena: Allocator, io: Io) !Facts {
     } else |_| {}
 
     facts.gamescope = gamescope.probe(arena, io);
+    facts.vulkan_thunk = venus.thunkAvailable(io);
     return facts;
 }
 

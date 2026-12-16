@@ -7,6 +7,9 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- The game page's Advanced section has a **Frame rate overlay** switch,
+  which shows DXVK's frame rate and frame times, and, in an arm64 VM on
+  Venus, a **Vulkan thunk** switch.
 - Each release carries packages for Fedora (`.rpm`), Debian and Ubuntu
   (`.deb`) and Arch Linux (`.pkg.tar.zst`), for x86-64 and ARM64, beside
   the tarballs, which now come for ARM64 too.

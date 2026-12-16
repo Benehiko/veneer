@@ -143,6 +143,7 @@ pub const usage =
     \\  args="..."                            extra game arguments
     \\  gamescope-args="..."                  extra gamescope arguments
     \\  vulkan-thunk=on|off                   in an arm64 Venus guest, use FEX's Vulkan thunk
+    \\  hud=on|off                            draw DXVK's frame rate and frame times over the game
     \\
     \\Veneer is free software under GPL-3.0-or-later, with NO WARRANTY.
     \\
