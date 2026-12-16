@@ -38,13 +38,14 @@ pub const Version = struct {
     }
 };
 
-pub const Vendor = enum { amd, nvidia, intel, other };
+pub const Vendor = enum { amd, nvidia, intel, apple, other };
 
 pub fn vendorFromId(id: u32) Vendor {
     return switch (id) {
         0x1002 => .amd,
         0x10de => .nvidia,
         0x8086 => .intel,
+        0x106b => .apple,
         else => .other,
     };
 }
