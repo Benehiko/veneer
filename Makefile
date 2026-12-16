@@ -28,6 +28,9 @@ install:
 	@if [ -f $(PREFIX)/share/icons/hicolor/icon-theme.cache ] && command -v gtk-update-icon-cache >/dev/null; then \
 		gtk-update-icon-cache -f -t -q $(PREFIX)/share/icons/hicolor; \
 	fi
+	@if command -v dbus-send >/dev/null; then \
+		dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true; \
+	fi
 
 uninstall:
 	rm -f $(PREFIX)/bin/veneer $(PREFIX)/bin/veneer-inject.exe \

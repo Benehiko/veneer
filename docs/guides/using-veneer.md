@@ -29,7 +29,8 @@ download.
 pass it. It points the menu entry at that copy, so the menu starts Veneer
 even when the desktop's `PATH` lacks `~/.local/bin`, as it often does. If
 an icon cache exists there, it rebuilds it, so the menu can find Veneer's
-icon.
+icon, and it tells a running KDE Plasma to reload its icons, so the icon
+shows without logging out.
 
 With Nix on NixOS: run `nix run .` in a clone of the repository, or add
 the flake's `packages.default` to your system. On other distributions,

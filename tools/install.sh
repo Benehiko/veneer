@@ -32,6 +32,9 @@ icons=$prefix/share/icons/hicolor
 if [ -f "$icons/icon-theme.cache" ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
 	gtk-update-icon-cache -f -t -q "$icons"
 fi
+if command -v dbus-send >/dev/null 2>&1; then
+	dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
+fi
 
 echo "installed veneer in $prefix"
 case ":$PATH:" in
