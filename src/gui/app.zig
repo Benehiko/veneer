@@ -28,6 +28,7 @@ const steam_client = @import("../launch/steam_client.zig");
 const opti_releases = @import("../optiscaler/releases.zig");
 const opti_install = @import("../optiscaler/install.zig");
 const ge_proton = @import("../runner/ge_proton.zig");
+const libc_environ = @import("libc_environ.zig");
 const steam_install = @import("../runner/steam_install.zig");
 const theme = @import("theme.zig");
 const jobs = @import("../jobs.zig");
@@ -975,6 +976,7 @@ fn launchWorker(app: *App, id: []u8, job: ?jobs.Job) void {
 }
 
 pub fn run(gpa: Allocator, io: Io, env: *const Environ.Map) !void {
+    try libc_environ.detach();
     _ = Backend.c.SDL_SetHint(Backend.c.SDL_HINT_VIDEO_DRIVER, "wayland,x11");
     _ = Backend.c.SDL_SetAppMetadata("Veneer", std.fmt.comptimePrint("{s}", .{build_info.version}), "veneer");
 

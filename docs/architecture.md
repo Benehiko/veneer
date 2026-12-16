@@ -69,7 +69,7 @@ of the launch tests. `execute` spawns the result and logs it.
 | `src/optiscaler/` | pinned releases, download and checksum, unpacking with the host's `bsdtar`, `7zz` or `7z` |
 | `src/inject/` | `veneer-inject.exe` and the variables it reads |
 | `src/compat/` | system probes (`facts`, `vulkan`) and the rule engine |
-| `src/gui/` | the dvui window (`app.zig`) and its pure model (`model.zig`) |
+| `src/gui/` | the dvui window (`app.zig`), its pure model (`model.zig`), and the libc environment copy it makes before SDL starts (`libc_environ.zig`) |
 | `data/compat.tsv` | compatibility rules, each with its source |
 | `data/optiscaler.tsv` | OptiScaler releases Veneer will install, with their SHA-256 |
 | `data/translators.tsv` | DXVK and VKD3D-Proton releases Veneer will install, with their SHA-256 |
@@ -413,6 +413,15 @@ upstream archive pinned in `build.zig.zon` and is embedded in the binary.
 **Wayland first.** Veneer sets `SDL_HINT_VIDEO_DRIVER` to `wayland,x11`
 before SDL starts, so it runs natively on Wayland and uses X11 only when no
 Wayland compositor answers.
+
+**A private libc environment.** A desktop launcher passes
+`XDG_ACTIVATION_TOKEN`, and SDL's Wayland backend removes it with
+`unsetenv`. glibc removes a variable by shifting the rest of the `environ`
+array down in place. Zig's standard library keeps a slice of that same
+array from startup, so after the shift the slice ends in a null pointer,
+and the next scan of it, such as the first write to stderr, panics.
+Before SDL starts, `libc_environ.detach` points libc's `environ` at a copy,
+so SDL edits the copy and Zig's slice stays whole.
 
 **Fast:**
 

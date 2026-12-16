@@ -86,6 +86,7 @@ test {
     _ = @import("hooks/anticheat.zig");
     _ = overlay;
     _ = @import("gui/model.zig");
+    _ = @import("gui/libc_environ.zig");
     _ = @import("launch/launcher.zig");
     _ = @import("config/zonfile.zig");
     _ = @import("library/cache.zig");
