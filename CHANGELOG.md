@@ -7,6 +7,9 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- On a Mac VM, where the GPU is reached through Venus, the game page
+  refuses gamescope, FSR and NIS before Play. gamescope crashed there, and
+  took the game with it.
 - Veneer starts from the application menu on Wayland. Before, it crashed
   and left a frozen process behind.
 - Games installed through Heroic (Epic, GOG, Amazon and games you added

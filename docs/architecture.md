@@ -358,6 +358,15 @@ own small-stack threads; both shims therefore use `std.debug.no_panic`.
 that starts Proton itself, with the same hooks. `--dry-run` prints the
 command and variables instead, and `--vulkan-thunk` adds the thunk.
 
+gamescope does not run on an Apple GPU through Venus. Its compositor's
+compute pipelines fail with `VK_ERROR_INITIALIZATION_FAILED`, and the
+guest driver then aborts in `vn_ring_submit_locked` while gamescope creates
+a texture, so the game closes before its first frame. Venus passes on the
+host's vendor ID, `0x106b` for Apple, so a compatibility rule refuses
+gamescope, and FSR or NIS upscaling with it, when the primary Vulkan
+device reports that ID. Seen with gamescope 3.16.31 and Mesa 26.2.8 on an
+M4 Max.
+
 ### EA app setup
 
 A launch entry of `link2ea://` or `steam2ea://` starts the game through
