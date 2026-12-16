@@ -475,7 +475,10 @@ the default and carries `install.sh`, which copies `bin/`, `lib/` and
 `share/` to a prefix, rewrites `Exec=`
 to that prefix's binary, and rebuilds `share/icons/hicolor/icon-theme.cache`
 if one exists, since a cache built before the icon was installed can hide
-it.
+it. Both `install.sh` and `make install` then send KDE's
+`org.kde.KIconLoader.iconChanged` signal on the session bus: Plasma caches
+a failed icon lookup until that signal or a new login, and it looks up
+`veneer` as soon as an uninstalled Veneer opens a window.
 
 A release is three commands, `make tag`, `make release` and
 `make publish`, run on one machine with no CI;
