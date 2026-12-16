@@ -27,6 +27,7 @@ make hooks    # once per clone: zig fmt check and tests before each commit
 make build    # zig-out/bin/veneer
 make test     # unit tests
 make install  # under ~/.local (PREFIX=...)
+make bundle   # dist/veneer-<version>-<host>.tar.gz with install.sh, unsigned (HOST=linux-x86_64)
 make site     # the website, into _site/; make serve to preview it
 ```
 

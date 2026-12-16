@@ -498,6 +498,12 @@ it. Both `install.sh` and `make install` then send KDE's
 a failed icon lookup until that signal or a new login, and it looks up
 `veneer` as soon as an uninstalled Veneer opens a window.
 
+`make bundle` packs the same layout as a release tarball, with
+`install.sh`, for testing a build on another machine. It builds for the
+Linux of the machine's own CPU, so `linux-aarch64` on an Apple Silicon Mac,
+or for `HOST`. Its version comes from `git describe`; it keeps the debug
+info, drops the `.pdb`, and signs nothing.
+
 A release is three commands, `make tag`, `make release` and
 `make publish`, run on one machine with no CI;
 [releasing.md](releasing.md) says how. `make release` refuses unless `HEAD`
