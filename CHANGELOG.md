@@ -7,6 +7,9 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- Each release carries packages for Fedora (`.rpm`), Debian and Ubuntu
+  (`.deb`) and Arch Linux (`.pkg.tar.zst`), for x86-64 and ARM64, beside
+  the tarballs, which now come for ARM64 too.
 - Veneer starts from the application menu on Wayland. Before, it crashed
   and left a frozen process behind.
 - Games installed through Heroic (Epic, GOG, Amazon and games you added

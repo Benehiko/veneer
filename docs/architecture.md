@@ -78,6 +78,7 @@ of the launch tests. `execute` spawns the result and logs it.
 | `tools/install-veneer-proton.sh` | installs them in a copy of Proton named `veneer-proton` (`make veneer-proton`) |
 | `data/veneer.desktop`, `data/veneer.svg` | the desktop entry and icon |
 | `data/veneer.png` | the icon at 256 px, embedded as the window icon; `make icon` renders it from the SVG |
+| `packaging/nfpm.yaml` | the RPM, `.deb` and Arch packages `make release` builds |
 
 ## Where Veneer keeps its files
 
@@ -493,11 +494,21 @@ A release is three commands, `make tag`, `make release` and
 `make publish`, run on one machine with no CI;
 [releasing.md](releasing.md) says how. `make release` refuses unless `HEAD`
 carries the tag it names. For each of `RELEASE_HOSTS` (default
-`linux-x86_64`) it builds with `-Doptimize=safe`, moves the debug info into a
-separate symbols archive, and packs the install, `README.md` and
-`CHANGELOG.md` into `dist/veneer-<version>-<host>.tar.gz` with sorted names,
-owner 0 and the last commit's time. It writes `dist/SHA256SUMS` and signs it
-keylessly with cosign into `SHA256SUMS.sigstore.json`.
+`linux-x86_64 linux-aarch64`) it builds with `-Doptimize=safe`, moves the
+debug info into a separate symbols archive, and packs the install,
+`README.md` and `CHANGELOG.md` into `dist/veneer-<version>-<host>.tar.gz`
+with sorted names, owner 0 and the last commit's time. From the same
+install, [nfpm](https://nfpm.goreleaser.com) builds an RPM for Fedora, one
+`.deb` for both Debian and Ubuntu, and an Arch package, as
+`packaging/nfpm.yaml` describes. They install under `/usr`, keeping the
+layout Veneer expects: `veneer-inject.exe` beside the binary and the shims
+in `../lib/veneer/<arch>`. Each package depends on the distribution's
+Vulkan loader; the RPM and the `.deb` recommend gamescope. The `.deb` asks
+for glibc 2.29, the newest symbol version either binary uses. A host
+`nfpm` wins; without one, `make release` runs a pinned nfpm image in the
+first of `nerdctl`, `podman` or `docker`. It writes `dist/SHA256SUMS` over
+every archive and package and signs it keylessly with cosign into
+`SHA256SUMS.sigstore.json`.
 
 The flake's `packages.default` builds in two steps. `deps` is a
 fixed-output derivation that runs
