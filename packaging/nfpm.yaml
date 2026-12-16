@@ -1,0 +1,61 @@
+name: veneer
+arch: ${VENEER_ARCH}
+platform: linux
+version: ${VENEER_VERSION}
+version_schema: semver
+release: 1
+section: games
+priority: optional
+maintainer: Alano Terblanche <18033717+Benehiko@users.noreply.github.com>
+description: |
+  A Linux-native game launcher.
+  Veneer runs Steam and Heroic libraries and your own games through Proton,
+  Wine or natively, with gamescope and OptiScaler one click away, and never
+  touches game files.
+vendor: Veneer
+homepage: https://github.com/Benehiko/veneer
+license: GPL-3.0-or-later
+
+contents:
+  - src: bin/veneer
+    dst: /usr/bin/veneer
+    file_info:
+      mode: 0755
+  - src: bin/veneer-inject.exe
+    dst: /usr/bin/veneer-inject.exe
+    file_info:
+      mode: 0755
+  - src: lib/veneer
+    dst: /usr/lib/veneer
+    type: tree
+  - src: share/applications/veneer.desktop
+    dst: /usr/share/applications/veneer.desktop
+    file_info:
+      mode: 0644
+  - src: share/icons/hicolor/scalable/apps/veneer.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/veneer.svg
+    file_info:
+      mode: 0644
+  - src: share/licenses/veneer
+    dst: /usr/share/licenses/veneer
+    type: tree
+
+overrides:
+  rpm:
+    depends:
+      - vulkan-loader
+    recommends:
+      - gamescope
+  deb:
+    depends:
+      - libc6 (>= 2.29)
+      - libvulkan1
+    recommends:
+      - gamescope
+  archlinux:
+    depends:
+      - glibc
+      - vulkan-icd-loader
+
+archlinux:
+  packager: Alano Terblanche <18033717+Benehiko@users.noreply.github.com>

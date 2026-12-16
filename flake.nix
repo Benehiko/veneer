@@ -157,6 +157,7 @@
               pkgs.libarchive
               pkgs.llvm
               pkgs.cosign
+              pkgs.nfpm
               pkgs.gh
               pkgs.pandoc
               pkgs.pagefind

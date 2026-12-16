@@ -7,6 +7,9 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- Each release carries packages for Fedora (`.rpm`), Debian and Ubuntu
+  (`.deb`) and Arch Linux (`.pkg.tar.zst`), for x86-64 and ARM64, beside
+  the tarballs, which now come for ARM64 too.
 - On a Mac VM, where the GPU is reached through Venus, the game page
   refuses gamescope, FSR and NIS before Play. gamescope crashed there, and
   took the game with it.

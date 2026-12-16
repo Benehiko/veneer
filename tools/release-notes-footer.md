@@ -1,12 +1,21 @@
-
 ---
 
 ## Installing
 
-Veneer runs on Linux, x86-64. Download
-`veneer-@VERSION@-linux-x86_64.tar.gz`, `SHA256SUMS` and
-`SHA256SUMS.sigstore.json` into one directory, verify them
-([below](#verifying-this-download)), then:
+Veneer runs on Linux, x86-64 and ARM64. Download the package for your
+distribution, `SHA256SUMS` and `SHA256SUMS.sigstore.json` into one
+directory, verify them ([below](#verifying-this-download)), then install:
+
+| Distribution | x86-64 | ARM64 | Install with |
+| --- | --- | --- | --- |
+| Fedora | `veneer-@PKG_VERSION@-1.x86_64.rpm` | `veneer-@PKG_VERSION@-1.aarch64.rpm` | `sudo dnf install ./<file>` |
+| Debian, Ubuntu | `veneer_@PKG_VERSION@-1_amd64.deb` | `veneer_@PKG_VERSION@-1_arm64.deb` | `sudo apt install ./<file>` |
+| Arch Linux | `veneer-@PKG_VERSION@-1-x86_64.pkg.tar.zst` | `veneer-@PKG_VERSION@-1-aarch64.pkg.tar.zst` | `sudo pacman -U <file>` |
+
+The `.deb` needs Debian 11, Ubuntu 20.04 or newer. On Arch, install
+gamescope yourself if you want it.
+
+On another distribution, or without root, use the tarball for your CPU:
 
 ```sh
 tar -xzf veneer-@VERSION@-linux-x86_64.tar.gz
@@ -28,7 +37,7 @@ binary. You need it only to read a crash's stack trace.
 ## Verifying this download
 
 We sign every release. The signature covers `SHA256SUMS`, which pins each
-archive by hash. Run these two steps, **in this order**.
+package and archive by hash. Run these two steps, **in this order**.
 
 **1. Check the signature over the checksums.** Install
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), then
@@ -44,12 +53,12 @@ cosign verify-blob SHA256SUMS \
 It must print `Verified OK`. Anything else means we did not sign
 `SHA256SUMS`: stop, and run nothing from the download.
 
-**2. Check your archive against the checksums.**
+**2. Check your download against the checksums.**
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-Your archive must show `OK`. Step 2 means nothing without step 1: checksums
-from the same page as the archive prove only that the two agree, not that
+Your file must show `OK`. Step 2 means nothing without step 1: checksums
+from the same page as the file prove only that the two agree, not that
 either came from us.

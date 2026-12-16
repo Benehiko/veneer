@@ -55,10 +55,13 @@ VERSION ?=
 DIST ?= dist
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct)
 
-RELEASE_HOSTS ?= linux-x86_64
+RELEASE_HOSTS ?= linux-x86_64 linux-aarch64
+PACKAGE_FORMATS ?= rpm deb archlinux
 
 ZIG_TARGET_linux-x86_64 := x86_64-linux-gnu
 ZIG_TARGET_linux-aarch64 := aarch64-linux-gnu
+NFPM_ARCH_linux-x86_64 := amd64
+NFPM_ARCH_linux-aarch64 := arm64
 
 host_dir = veneer-$(VERSION)-$(1)
 host_archive = $(call host_dir,$(1)).tar.gz
@@ -76,6 +79,13 @@ COSIGN ?= $(if $(shell command -v cosign 2>/dev/null),cosign,$(if $(CONTAINER),$
 
 COSIGN_IDENTITY ?= 18033717+Benehiko@users.noreply.github.com
 COSIGN_ISSUER ?= https://github.com/login/oauth
+
+NFPM_IMAGE ?= goreleaser/nfpm:v2.49.2@sha256:e99e1949b642d2062086ad5d26e83259ff063ee5e05d7dfec2d031af6d3e9c61
+NFPM ?= $(if $(shell command -v nfpm 2>/dev/null),nfpm,$(if $(CONTAINER),$(CONTAINER) run --rm \
+	--user $(shell id -u):$(shell id -g) \
+	-e VENEER_VERSION -e VENEER_ARCH \
+	-v "$(CURDIR)":"$(CURDIR)" -w "$$(pwd)" \
+	$(NFPM_IMAGE)))
 
 RELEASE_REPO ?= Benehiko/veneer
 NOTES_FOOTER ?= tools/release-notes-footer.md
@@ -100,6 +110,8 @@ release:
 			exit 1; }
 	@command -v llvm-objcopy >/dev/null || { \
 		echo "make release: no llvm-objcopy on PATH -- run it from nix develop" >&2; exit 1; }
+	@test -n "$(NFPM)" || { \
+		echo "make release: no nfpm and no container runtime (nerdctl, podman or docker)" >&2; exit 1; }
 	@test -n "$(COSIGN)" || { \
 		echo "make release: no cosign and no container runtime (nerdctl, podman or docker)" >&2; \
 		echo "  install one, or set COSIGN=<command>" >&2; \
@@ -114,7 +126,7 @@ release:
 	cp LICENSE $(DIST)/symbols/
 	$(REPRO_TAR) -C $(DIST) -cf - symbols | gzip -n > $(DIST)/veneer-$(VERSION)-symbols.tar.gz
 	rm -rf $(DIST)/symbols
-	cd $(DIST) && sha256sum *.tar.gz > SHA256SUMS
+	cd $(DIST) && sha256sum *.tar.gz *.rpm *.deb *.pkg.tar.zst > SHA256SUMS
 	@echo
 	@echo "signing SHA256SUMS with cosign (a browser will open once)..."
 	cd $(DIST) && $(COSIGN) sign-blob --yes SHA256SUMS \
@@ -156,6 +168,10 @@ release-host:
 			echo "release: the built binary reports '$$reported', not 'veneer $(VERSION)'" >&2; exit 1; }; \
 		echo "version check: $$reported"; \
 	fi
+	@for format in $(PACKAGE_FORMATS); do \
+		(cd $(DIST)/$(call host_dir,$(HOST)) && VENEER_VERSION=$(VERSION) VENEER_ARCH=$(NFPM_ARCH_$(HOST)) \
+			$(NFPM) package --config $(CURDIR)/packaging/nfpm.yaml --packager $$format --target $(CURDIR)/$(DIST)/) || exit 1; \
+	done
 	$(REPRO_TAR) -C $(DIST) -cf - $(call host_dir,$(HOST)) | gzip -n > $(DIST)/$(call host_archive,$(HOST))
 	rm -rf $(DIST)/$(call host_dir,$(HOST))
 
@@ -179,6 +195,7 @@ publish:
 		echo "make publish: no notes for $(VERSION) in CHANGELOG.md (no '## $(VERSION)' or '## Unreleased' section)" >&2; \
 		exit 1; }
 	@sed -e 's|@VERSION@|$(VERSION)|g' \
+		-e 's|@PKG_VERSION@|$(patsubst v%,%,$(VERSION))|g' \
 		-e 's|@COSIGN_IDENTITY@|$(COSIGN_IDENTITY)|g' \
 		-e 's|@COSIGN_ISSUER@|$(COSIGN_ISSUER)|g' \
 		$(NOTES_FOOTER) >> $(DIST)/NOTES.md
@@ -189,7 +206,7 @@ publish:
 	@echo "about to publish $(VERSION):"
 	@echo "  tag     -> origin, pushed"
 	@echo "  release -> github.com/$(RELEASE_REPO), with:"
-	@ls -1 $(DIST)/*.tar.gz $(DIST)/SHA256SUMS* | sed 's/^/    /'
+	@ls -1 $(DIST)/*.tar.gz $(DIST)/*.rpm $(DIST)/*.deb $(DIST)/*.pkg.tar.zst $(DIST)/SHA256SUMS* | sed 's/^/    /'
 	@echo
 	git push origin "$(VERSION)"
 	gh release create "$(VERSION)" \
@@ -197,7 +214,7 @@ publish:
 		--verify-tag \
 		--title "veneer $(VERSION)" \
 		--notes-file $(DIST)/NOTES.md \
-		$(DIST)/*.tar.gz $(DIST)/SHA256SUMS $(DIST)/SHA256SUMS.sigstore.json
+		$(DIST)/*.tar.gz $(DIST)/*.rpm $(DIST)/*.deb $(DIST)/*.pkg.tar.zst $(DIST)/SHA256SUMS $(DIST)/SHA256SUMS.sigstore.json
 	@echo
 	@echo "published: https://github.com/$(RELEASE_REPO)/releases/tag/$(VERSION)"
 

@@ -8,9 +8,19 @@ never changes a game's files.
 
 ## Install
 
-From a [release](https://github.com/Benehiko/veneer/releases): download
-`veneer-<version>-linux-x86_64.tar.gz`, `SHA256SUMS` and
-`SHA256SUMS.sigstore.json` into one directory, then:
+A [release](https://github.com/Benehiko/veneer/releases) carries a
+package for Fedora, Debian and Ubuntu, and Arch Linux, each for x86-64 and
+ARM64. `<version>` is the release without its leading `v`, such as
+`0.1.0`.
+
+| Distribution | x86-64 | ARM64 | Install with |
+| --- | --- | --- | --- |
+| Fedora | `veneer-<version>-1.x86_64.rpm` | `veneer-<version>-1.aarch64.rpm` | `sudo dnf install ./<file>` |
+| Debian, Ubuntu | `veneer_<version>-1_amd64.deb` | `veneer_<version>-1_arm64.deb` | `sudo apt install ./<file>` |
+| Arch Linux | `veneer-<version>-1-x86_64.pkg.tar.zst` | `veneer-<version>-1-aarch64.pkg.tar.zst` | `sudo pacman -U <file>` |
+
+Download your package, `SHA256SUMS` and `SHA256SUMS.sigstore.json` into
+one directory, and check them before you install:
 
 ```sh
 cosign verify-blob SHA256SUMS \
@@ -18,25 +28,39 @@ cosign verify-blob SHA256SUMS \
   --certificate-identity 18033717+Benehiko@users.noreply.github.com \
   --certificate-oidc-issuer https://github.com/login/oauth
 sha256sum -c SHA256SUMS --ignore-missing
+```
+
+`cosign` must print `Verified OK`; if it does not, install nothing from
+the download.
+
+A package puts Veneer under `/usr` and brings in the Vulkan loader. On
+Fedora, Debian and Ubuntu it also installs gamescope, unless you turned
+off recommended packages; on Arch, install gamescope yourself. The `.deb`
+needs glibc 2.29 or later: Debian 11, Ubuntu 20.04 or newer.
+
+On another distribution, or without root, use
+`veneer-<version>-linux-x86_64.tar.gz` or `-linux-aarch64.tar.gz` from the
+same release. Check it as above, then:
+
+```sh
 tar -xzf veneer-<version>-linux-x86_64.tar.gz
 ./veneer-<version>-linux-x86_64/install.sh
 ```
 
-`cosign` must print `Verified OK`; if it does not, run nothing from the
-download.
-
-`install.sh` copies Veneer under `~/.local`, or under the directory you
-pass it. It points the menu entry at that copy, so the menu starts Veneer
-even when the desktop's `PATH` lacks `~/.local/bin`, as it often does. If
-an icon cache exists there, it rebuilds it, so the menu can find Veneer's
-icon, and it tells a running KDE Plasma to reload its icons, so the icon
-shows without logging out.
+Here `<version>` keeps its `v`, such as `v0.1.0`. `install.sh` copies
+Veneer under `~/.local`, or under the directory you pass it. It points
+the menu entry at that copy, so the menu starts Veneer even when the
+desktop's `PATH` lacks `~/.local/bin`, as it often does. If an icon cache
+exists there, it rebuilds it, so the menu can find Veneer's icon, and it
+tells a running KDE Plasma to reload its icons, so the icon shows without
+logging out.
 
 With Nix on NixOS: run `nix run .` in a clone of the repository, or add
 the flake's `packages.default` to your system. On other distributions,
-use a release tarball or `make install` instead. A Nix-built program finds
-GPU drivers only where NixOS puts them (`/run/opengl-driver`), so there the
-window fails with "No supported SDL_GPU backend found".
+use a release package or tarball, or `make install`, instead. A
+Nix-built program finds GPU drivers only where NixOS puts them
+(`/run/opengl-driver`), so there the window fails with "No supported
+SDL_GPU backend found".
 
 From source: `make install` puts Veneer, its desktop entry and its icon
 under `~/.local` (set `PREFIX` to change that).

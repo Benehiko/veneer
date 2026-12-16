@@ -1,8 +1,8 @@
 # Making a release
 
 One machine builds, signs and publishes a release. It needs no CI, only
-`nix develop`, which provides Zig, `llvm-objcopy`, `cosign` and `gh`, and a
-browser.
+`nix develop`, which provides Zig, `llvm-objcopy`, `nfpm`, `cosign` and
+`gh`, and a browser.
 
 ## Before you start
 
@@ -43,13 +43,21 @@ both. Keep `--user 0:0`, `-it` and `--network host` if you change it: the
 first lets a rootless runtime write the bundle as you, the others carry the
 browser login.
 
+nfpm, which builds the RPM, `.deb` and Arch packages, works the same way:
+a host `nfpm` wins; without one, `make release` runs the image
+`NFPM_IMAGE` pins; `NFPM=<command>` overrides both.
+
 `dist/` then holds:
 
 ```
-veneer-v0.1.0-linux-x86_64.tar.gz   bin/, share/, README.md, CHANGELOG.md
-veneer-v0.1.0-symbols.tar.gz        debug info, for reading a crash's stack trace
-SHA256SUMS                          every archive, by hash
-SHA256SUMS.sigstore.json            the signature over SHA256SUMS
+veneer-v0.1.0-linux-x86_64.tar.gz       bin/, lib/, share/, install.sh, README.md, CHANGELOG.md
+veneer-v0.1.0-linux-aarch64.tar.gz      the same, for ARM64
+veneer-0.1.0-1.x86_64.rpm               Fedora; .aarch64.rpm for ARM64
+veneer_0.1.0-1_amd64.deb                Debian and Ubuntu; _arm64.deb for ARM64
+veneer-0.1.0-1-x86_64.pkg.tar.zst       Arch Linux; -aarch64 for ARM64
+veneer-v0.1.0-symbols.tar.gz            debug info, for reading a crash's stack trace
+SHA256SUMS                              every archive and package, by hash
+SHA256SUMS.sigstore.json                the signature over SHA256SUMS
 ```
 
 ## 3. Look at it
@@ -57,6 +65,7 @@ SHA256SUMS.sigstore.json            the signature over SHA256SUMS
 ```sh
 cat dist/SHA256SUMS
 tar -tzf dist/veneer-v0.1.0-linux-x86_64.tar.gz
+docker run --rm -v "$PWD/dist":/p:ro fedora rpm -qpl --requires /p/veneer-0.1.0-1.x86_64.rpm
 cosign verify-blob dist/SHA256SUMS \
   --bundle dist/SHA256SUMS.sigstore.json \
   --certificate-identity 18033717+Benehiko@users.noreply.github.com \
