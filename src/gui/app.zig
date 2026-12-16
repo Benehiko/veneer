@@ -705,6 +705,12 @@ const App = struct {
                 app.save();
             }
 
+            if (dvui.checkbox(@src(), &sel.choices.hud, "Frame rate overlay (DirectX 8 to 11)", .{ .margin = .{ .y = 8 } })) app.save();
+
+            if (lib.facts.vulkan_thunk) {
+                if (dvui.checkbox(@src(), &sel.choices.vulkan_thunk, "Vulkan thunk (FEX, faster in this VM; some games fail)", .{ .margin = .{ .y = 4 } })) app.save();
+            }
+
             if (game.source == .manual) {
                 if (dvui.button(@src(), "Remove from Veneer", .{}, .{ .margin = .{ .y = 12 } })) app.remove(game.id);
             }

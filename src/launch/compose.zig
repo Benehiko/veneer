@@ -29,6 +29,9 @@ const preload_mod = @import("../hooks/preload.zig");
 const venus = @import("../hooks/venus.zig");
 const ea_app = @import("ea_app.zig");
 
+const hud_var = "DXVK_HUD";
+const hud_value = "fps,frametimes";
+
 pub const Error = error{
     NoExecutable,
     NoProton,
@@ -291,7 +294,9 @@ pub fn compose(
         .{ .name = "SteamAppId", .value = "0" },
         .{ .name = "SteamGameId", .value = try std.fmt.allocPrint(arena, "heroic-{s}", .{h.app_id}) },
     });
-    for (try std.mem.concat(arena, []const u8, &.{ game.env, choices.env })) |assignment| {
+    const player_env = try std.mem.concat(arena, []const u8, &.{ game.env, choices.env });
+    if (choices.hud and !venus.taken(env, player_env, hud_var)) try vars.append(arena, .{ .name = hud_var, .value = hud_value });
+    for (player_env) |assignment| {
         const v = plan.parseEnvAssignment(assignment) orelse {
             std.log.warn("ignoring '{s}': not NAME=value", .{assignment});
             continue;

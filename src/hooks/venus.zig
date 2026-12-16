@@ -91,7 +91,7 @@ fn untaken(
     return out.items;
 }
 
-fn taken(env: *const Environ.Map, player_env: []const []const u8, name: []const u8) bool {
+pub fn taken(env: *const Environ.Map, player_env: []const []const u8, name: []const u8) bool {
     if (env.get(name) != null) return true;
     for (player_env) |assignment| {
         const v = plan.parseEnvAssignment(assignment) orelse continue;
@@ -107,6 +107,12 @@ fn writeConfig(io: Io, dir: []const u8, path: []const u8) !void {
     } else |_| {}
     try Io.Dir.cwd().createDirPath(io, dir);
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = thunk_config });
+}
+
+pub fn thunkAvailable(io: Io) bool {
+    if (builtin.cpu.arch != .aarch64 or !virtioGpu(io, "/sys/class/drm")) return false;
+    Io.Dir.cwd().access(io, thunk_guest_lib, .{}) catch return false;
+    return true;
 }
 
 pub fn virtioGpu(io: Io, drm_dir: []const u8) bool {

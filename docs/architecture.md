@@ -249,7 +249,8 @@ with `--filter` get `-F fsr|nis`, older ones get `-U` or `-Y`, and
 Variables only: the player's own (`env=` settings), and one
 `WINEDLLOVERRIDES` naming every DLL that must load native first:
 OptiScaler's `dxgi`, and DXVK's and VKD3D-Proton's in a custom Wine
-prefix. The player's value wins.
+prefix. With **Frame rate overlay** (`hud=on`), `DXVK_HUD=fps,frametimes`.
+The player's value wins.
 
 ### Overlay
 
@@ -454,9 +455,9 @@ so SDL edits the copy and Zig's slice stays whole.
 **Pages:** a grid of cards (cover art or a named placeholder) with search,
 Add game and Rescan; and a game page with Play, the compatibility verdicts,
 Runner, Display, Upscaling, render scale, HDR, and a collapsed Advanced
-section (resolution under gamescope, environment, game
-arguments, gamescope arguments). Choices save as
-they change.
+section (resolution under gamescope, environment, game arguments,
+gamescope arguments, the frame rate overlay, and the Vulkan thunk where
+`venus.thunkAvailable` finds it). Choices save as they change.
 
 **Jobs:** the header's **Jobs** button (with the count of running jobs)
 slides a panel in from the right over 220 ms. It lists every job, running

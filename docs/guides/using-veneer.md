@@ -101,7 +101,16 @@ ends them. `veneer stop <game>` does the same from the command line.
 
 Choices save as you change them. Everything else sits under **Advanced**:
 the resolution gamescope uses (by default, your largest screen's own),
-environment variables, game arguments and gamescope arguments.
+environment variables, game arguments and gamescope arguments, and two
+switches:
+
+- **Frame rate overlay** draws DXVK's frame rate and frame-time graph
+  over a DirectX 8 to 11 game, so you can see stutter as spikes. A
+  `DXVK_HUD` you set yourself wins.
+- **Vulkan thunk** shows only in an arm64 VM that reaches the GPU through
+  Venus and has FEX's thunks installed. It lets x86 games call the native
+  Vulkan driver, which is often faster, but some games fail with it:
+  Onimusha: Way of the Sword never finishes loading a save.
 
 ## Proton
 
@@ -170,6 +179,7 @@ veneer install-proton                    # Proton Experimental, through Steam
 veneer doctor                            # what this system supports
 veneer exec -- ./my-launcher --play      # another launcher, with the hooks Veneer adds
 veneer set "ELDEN RING" vulkan-thunk=on  # arm64 VM: FEX's native Vulkan thunk
+veneer set "ELDEN RING" hud=on           # DXVK's frame rate and frame times
 ```
 
 ## When something goes wrong
