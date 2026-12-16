@@ -7,6 +7,8 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- The game page refuses the frame rate overlay together with the Vulkan
+  thunk, which closed the game within seconds, and says to turn one off.
 - The game page's Advanced section has a **Frame rate overlay** switch,
   which shows DXVK's frame rate and frame times, and, in an arm64 VM on
   Venus, a **Vulkan thunk** switch.

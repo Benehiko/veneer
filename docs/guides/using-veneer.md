@@ -110,7 +110,9 @@ switches:
 - **Vulkan thunk** shows only in an arm64 VM that reaches the GPU through
   Venus and has FEX's thunks installed. It lets x86 games call the native
   Vulkan driver, which is often faster, but some games fail with it:
-  Onimusha: Way of the Sword never finishes loading a save.
+  Onimusha: Way of the Sword never finishes loading a save. With the
+  thunk on, the frame rate overlay closes the game, so Veneer refuses the
+  two together.
 
 ## Proton
 
