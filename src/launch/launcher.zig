@@ -25,6 +25,7 @@ pub fn featuresFor(c: Choices, over: compose.Overrides, platform: Platform) rule
         f.insert(.optiscaler);
         f.insert(.overlay);
     }
+    if (c.hud and c.vulkan_thunk) f.insert(.hud_thunk);
     if (over.overlay) f.insert(.overlay);
     if (over.inject_dlls.len > 0) f.insert(.inject);
     return f;
@@ -101,6 +102,9 @@ test "features follow the choices and the one-off hooks" {
     try testing.expect(opti.contains(.optiscaler) and opti.contains(.overlay) and !opti.contains(.inject));
     const injected = featuresFor(.{}, .{ .inject_dlls = &.{"/x.dll"} }, .windows);
     try testing.expect(injected.contains(.inject));
+    try testing.expect(featuresFor(.{ .hud = true, .vulkan_thunk = true }, .{}, .windows).contains(.hud_thunk));
+    try testing.expect(!featuresFor(.{ .hud = true }, .{}, .windows).contains(.hud_thunk));
+    try testing.expect(!featuresFor(.{ .vulkan_thunk = true }, .{}, .windows).contains(.hud_thunk));
 }
 
 test "Wine checks apply when the game runs through Proton or Wine, not natively" {

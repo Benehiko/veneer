@@ -369,6 +369,13 @@ gamescope, and FSR or NIS upscaling with it, when the primary Vulkan
 device reports that ID. Seen with gamescope 3.16.31 and Mesa 26.2.8 on an
 M4 Max.
 
+DXVK's overlay (`DXVK_HUD`, even `fps` alone) and the Vulkan thunk do not
+mix: the game closes about ten seconds after it starts, with no error in
+its log and no core dump. Either one alone runs. Tomb Raider: Underworld
+(Direct3D 9) shows it. A compatibility rule refuses the pair when the
+thunk applies on this system, through the `hud_thunk` feature, which is in
+play when a game has both `hud=on` and `vulkan-thunk=on`.
+
 ### EA app setup
 
 A launch entry of `link2ea://` or `steam2ea://` starts the game through

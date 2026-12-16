@@ -6,7 +6,7 @@ const Version = facts_mod.Version;
 
 pub const builtin_table = @embedFile("compat_rules");
 
-pub const Feature = enum { any, wine, overlay, inject, gamescope, hdr, optiscaler };
+pub const Feature = enum { any, wine, overlay, inject, gamescope, hdr, optiscaler, hud_thunk };
 
 pub const Features = std.EnumSet(Feature);
 
@@ -20,7 +20,7 @@ pub const Severity = enum {
     }
 };
 
-pub const Check = enum { kernel, mesa, nvidia, rocm, vulkan_api, userns, gamescope, gamescope_hdr, vulkan, gpu };
+pub const Check = enum { kernel, mesa, nvidia, rocm, vulkan_api, userns, gamescope, gamescope_hdr, vulkan, vulkan_thunk, gpu };
 
 pub const Op = enum {
     lt,
@@ -95,7 +95,7 @@ pub fn parse(arena: Allocator, text: []const u8) ParseError![]const Rule {
 fn valueFits(r: Rule) bool {
     return switch (r.check) {
         .kernel, .mesa, .nvidia, .rocm, .vulkan_api => Version.parse(r.value) != null,
-        .userns, .gamescope, .gamescope_hdr, .vulkan => (std.mem.eql(u8, r.value, "yes") or std.mem.eql(u8, r.value, "no")) and (r.op == .eq or r.op == .ne),
+        .userns, .gamescope, .gamescope_hdr, .vulkan, .vulkan_thunk => (std.mem.eql(u8, r.value, "yes") or std.mem.eql(u8, r.value, "no")) and (r.op == .eq or r.op == .ne),
         .gpu => std.meta.stringToEnum(facts_mod.Vendor, r.value) != null and (r.op == .eq or r.op == .ne),
     };
 }
@@ -113,12 +113,13 @@ fn fires(r: Rule, f: Facts) bool {
             } orelse return false;
             return r.op.holds(have.order(Version.parse(r.value).?));
         },
-        .userns, .gamescope, .gamescope_hdr, .vulkan => {
+        .userns, .gamescope, .gamescope_hdr, .vulkan, .vulkan_thunk => {
             const have = switch (r.check) {
                 .userns => f.userns,
                 .gamescope => f.gamescope.present,
                 .gamescope_hdr => f.gamescope.hdr,
                 .vulkan => f.vk.len > 0,
+                .vulkan_thunk => f.vulkan_thunk,
                 else => unreachable,
             };
             const want = std.mem.eql(u8, r.value, "yes");
