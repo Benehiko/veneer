@@ -1,4 +1,4 @@
-.PHONY: hooks build test fmt run icon install uninstall tag release release-host publish translators veneer-proton clean prune-cache site serve
+.PHONY: hooks build test fmt run icon install uninstall bundle tag release release-host publish translators veneer-proton clean prune-cache site serve
 
 hooks:
 	git config core.hooksPath .githooks
@@ -38,6 +38,19 @@ uninstall:
 		$(PREFIX)/share/icons/hicolor/scalable/apps/veneer.svg
 	rm -rf $(PREFIX)/share/licenses/veneer $(PREFIX)/lib/veneer
 
+bundle:
+	@test -n "$(ZIG_TARGET_$(BUNDLE_HOST))" || { echo "make bundle: no ZIG_TARGET_$(BUNDLE_HOST) in the Makefile" >&2; exit 1; }
+	rm -rf $(DIST)/$(BUNDLE_DIR) $(DIST)/$(BUNDLE_DIR).tar.gz
+	zig build -Doptimize=safe -Dversion=$(BUNDLE_VERSION) -Dtarget=$(ZIG_TARGET_$(BUNDLE_HOST)) \
+		--prefix $(DIST)/$(BUNDLE_DIR)
+	rm -f $(DIST)/$(BUNDLE_DIR)/bin/*.pdb
+	cp README.md CHANGELOG.md $(DIST)/$(BUNDLE_DIR)/
+	install -m 755 tools/install.sh $(DIST)/$(BUNDLE_DIR)/install.sh
+	COPYFILE_DISABLE=1 tar --no-xattrs -C $(DIST) -czf $(DIST)/$(BUNDLE_DIR).tar.gz $(BUNDLE_DIR)
+	rm -rf $(DIST)/$(BUNDLE_DIR)
+	@echo "unsigned bundle: $(DIST)/$(BUNDLE_DIR).tar.gz"
+	@echo "to install: tar -xzf $(BUNDLE_DIR).tar.gz && ./$(BUNDLE_DIR)/install.sh"
+
 VERSION ?=
 DIST ?= dist
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct)
@@ -49,6 +62,9 @@ ZIG_TARGET_linux-aarch64 := aarch64-linux-gnu
 
 host_dir = veneer-$(VERSION)-$(1)
 host_archive = $(call host_dir,$(1)).tar.gz
+BUNDLE_HOST = $(or $(HOST),$(NATIVE_HOST))
+BUNDLE_VERSION ?= $(shell git describe --tags --dirty --always)
+BUNDLE_DIR = veneer-$(BUNDLE_VERSION)-$(BUNDLE_HOST)
 NATIVE_HOST := linux-$(patsubst arm64,aarch64,$(shell uname -m))
 REPRO_TAR = tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(SOURCE_DATE_EPOCH)
 
