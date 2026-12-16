@@ -252,7 +252,8 @@ pub fn run(ctx: Ctx, args: []const []const u8) !void {
     }
     over.inject_dlls = dlls.items;
     const t = try target(ctx, query orelse return fail("run: name a game", .{}), assignments.items);
-    const checks = try verdicts(ctx, try facts_mod.probe(ctx.arena, ctx.io), launcher.featuresFor(t.choices, over, t.game.platform));
+    const c = launcher.fit(ctx.io, t.game, t.choices);
+    const checks = try verdicts(ctx, try facts_mod.probe(ctx.arena, ctx.io), launcher.featuresFor(c, over, t.game.platform));
     for (checks) |v| switch (v.severity) {
         .@"error" => std.log.err("{s}: {s}", .{ @tagName(v.feature), v.message }),
         .warn => std.log.warn("{s}: {s}", .{ @tagName(v.feature), v.message }),
@@ -261,7 +262,7 @@ pub fn run(ctx: Ctx, args: []const []const u8) !void {
     if (rules.worst(checks) == .@"error" and !force and !dry) {
         return fail("not launching {s} because of the errors above; change the settings, or pass --force", .{t.game.name});
     }
-    const prepared = launcher.prepare(ctx.arena, ctx.io, ctx.env, t.game, t.choices, over) catch |err| {
+    const prepared = launcher.prepare(ctx.arena, ctx.io, ctx.env, t.game, c, over) catch |err| {
         if (compose.explain(err)) |msg| return fail("{s}: {s}", .{ t.game.name, msg });
         return err;
     };

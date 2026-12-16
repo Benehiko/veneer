@@ -112,7 +112,8 @@ switches:
   Vulkan driver, which is often faster, but some games fail with it:
   Onimusha: Way of the Sword never finishes loading a save. With the
   thunk on, the frame rate overlay closes the game, so Veneer refuses the
-  two together.
+  two together. FEX has no thunk for 32-bit programs, so Veneer hides the
+  switch for a game whose executable is 32-bit and leaves the thunk off.
 
 ## Proton
 

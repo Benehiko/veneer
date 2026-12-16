@@ -79,9 +79,16 @@ const Selection = struct {
     arena: std.heap.ArenaAllocator,
     id: []const u8,
     choices: Choices,
+    thunk_fits: bool = true,
     env_buf: [1024]u8 = @splat(0),
     args_buf: [512]u8 = @splat(0),
     gamescope_buf: [512]u8 = @splat(0),
+
+    fn fitted(sel: *const Selection) Choices {
+        var c = sel.choices;
+        c.vulkan_thunk = c.vulkan_thunk and sel.thunk_fits;
+        return c;
+    }
 };
 
 const App = struct {
@@ -229,6 +236,7 @@ const App = struct {
             return;
         };
         sel.choices = choices_mod.load(a, app.io, app.config_dir, game.id) catch .{};
+        sel.thunk_fits = launcher.thunkFits(app.io, game);
         fill(&sel.env_buf, model.envLine(a, sel.choices.env) catch "");
         fill(&sel.args_buf, sel.choices.args);
         fill(&sel.gamescope_buf, sel.choices.gamescope_args);
@@ -521,7 +529,7 @@ const App = struct {
         dvui.labelNoFmt(@src(), game.name, .{}, .{ .font = .theme(.title), .max_size_content = .width(panel_w) });
         dvui.label(@src(), "{s} game, from {s}", .{ if (game.platform == .windows) "Windows" else "Linux", game.origin() }, .{});
 
-        const found: []const rules.Verdict = if (lib.probed) launcher.checks(frame_arena, lib.facts, lib.table, sel.choices, .{}, game.platform) catch &.{} else &.{};
+        const found: []const rules.Verdict = if (lib.probed) launcher.checks(frame_arena, lib.facts, lib.table, sel.fitted(), .{}, game.platform) catch &.{} else &.{};
         const blocked = rules.worst(found) == .@"error";
 
         const launch = app.launchView(game.id);
@@ -707,7 +715,7 @@ const App = struct {
 
             if (dvui.checkbox(@src(), &sel.choices.hud, "Frame rate overlay (DirectX 8 to 11)", .{ .margin = .{ .y = 8 } })) app.save();
 
-            if (lib.facts.vulkan_thunk) {
+            if (lib.facts.vulkan_thunk and sel.thunk_fits) {
                 if (dvui.checkbox(@src(), &sel.choices.vulkan_thunk, "Vulkan thunk (FEX, faster in this VM; some games fail)", .{ .margin = .{ .y = 4 } })) app.save();
             }
 
@@ -935,7 +943,7 @@ fn launchWorker(app: *App, id: []u8, job: ?jobs.Job) void {
             return app.post("That game is no longer installed", .{});
         },
     };
-    const c = choices_mod.load(a, app.io, app.config_dir, id) catch Choices{};
+    const c = launcher.fit(app.io, game, choices_mod.load(a, app.io, app.config_dir, id) catch Choices{});
     const prepared = launcher.prepare(a, app.io, app.env, game, c, .{ .job = job }) catch |err| {
         const why = compose.explain(err) orelse @errorName(err);
         endJob(job, false, "{s}", .{why});

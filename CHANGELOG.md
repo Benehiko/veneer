@@ -7,6 +7,8 @@ takes its notes from the section that names the version, or from
 
 ## Unreleased
 
+- The Vulkan thunk stays off for 32-bit games, which FEX cannot thunk,
+  and the game page hides its switch for them.
 - The game page refuses the frame rate overlay together with the Vulkan
   thunk, which closed the game within seconds, and says to turn one off.
 - The game page's Advanced section has a **Frame rate overlay** switch,

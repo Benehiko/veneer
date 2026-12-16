@@ -5,6 +5,7 @@ const Environ = std.process.Environ;
 const game_mod = @import("../library/game.zig");
 const Game = game_mod.Game;
 const Platform = game_mod.Platform;
+const exe_mod = @import("../library/exe.zig");
 const paths = @import("../paths.zig");
 const choices_mod = @import("../config/choices.zig");
 const Choices = choices_mod.Choices;
@@ -29,6 +30,19 @@ pub fn featuresFor(c: Choices, over: compose.Overrides, platform: Platform) rule
     if (over.overlay) f.insert(.overlay);
     if (over.inject_dlls.len > 0) f.insert(.inject);
     return f;
+}
+
+pub fn thunkFits(io: Io, game: Game) bool {
+    const path = game.exe orelse return true;
+    return !exe_mod.is32BitFile(io, path);
+}
+
+pub fn fit(io: Io, game: Game, c: Choices) Choices {
+    if (!c.vulkan_thunk or thunkFits(io, game)) return c;
+    std.log.info("{s} is a 32-bit program, and FEX has no 32-bit Vulkan thunk, so Veneer leaves vulkan-thunk off", .{game.name});
+    var out = c;
+    out.vulkan_thunk = false;
+    return out;
 }
 
 pub fn checks(arena: Allocator, facts: facts_mod.Facts, table: []const rules.Rule, c: Choices, over: compose.Overrides, platform: Platform) Allocator.Error![]const rules.Verdict {
@@ -112,4 +126,32 @@ test "Wine checks apply when the game runs through Proton or Wine, not natively"
     try testing.expect(!featuresFor(.{}, .{}, .linux).contains(.wine));
     try testing.expect(featuresFor(.{ .runner = "GE-Proton11-11" }, .{}, .linux).contains(.wine));
     try testing.expect(!featuresFor(.{ .runner = "native" }, .{}, .linux).contains(.wine));
+}
+
+test "the Vulkan thunk stays on only for games that are not 32-bit programs" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var header: [0x46]u8 = @splat(0);
+    @memcpy(header[0..2], "MZ");
+    std.mem.writeInt(u32, header[0x3c..0x40], 0x40, .little);
+    @memcpy(header[0x40..0x44], "PE\x00\x00");
+    std.mem.writeInt(u16, header[0x44..0x46], 0x014c, .little);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "old.exe", .data = &header });
+    std.mem.writeInt(u16, header[0x44..0x46], 0x8664, .little);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "new.exe", .data = &header });
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", a);
+    const game = Game{ .id = "x", .name = "X", .source = .manual, .platform = .windows, .install_dir = dir };
+    const on = Choices{ .vulkan_thunk = true, .hud = true };
+
+    var old = game;
+    old.exe = try std.fs.path.join(a, &.{ dir, "old.exe" });
+    var new = game;
+    new.exe = try std.fs.path.join(a, &.{ dir, "new.exe" });
+    try testing.expect(!fit(testing.io, old, on).vulkan_thunk);
+    try testing.expect(fit(testing.io, old, on).hud);
+    try testing.expect(fit(testing.io, new, on).vulkan_thunk);
+    try testing.expect(fit(testing.io, game, on).vulkan_thunk);
 }

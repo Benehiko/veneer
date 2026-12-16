@@ -351,6 +351,12 @@ player's own `FEX_APP_CONFIG` turns the thunk hook off, and their own
 vee VM on an M4 Max went from 19.6 to 25.6 frames a second with the shim
 and the thunk, though repeated runs of the same scene vary by about five.
 
+FEX ships the Vulkan thunk only for 64-bit programs; `GuestThunks_32` has
+no `libvulkan-guest.so`. When a game's executable is a 32-bit PE file
+(machine `0x014c`), Veneer leaves the thunk off for it and the game page
+hides the switch. Veneer cannot tell for a game whose executable it does
+not know, such as a Steam game, and leaves the choice to the player.
+
 The shim carries no thread-local storage. A preloaded library's
 thread-local storage comes out of every thread's stack, and Zig's default
 panic handler brings 256 KiB of it, enough that FEX could not start its
@@ -372,7 +378,11 @@ M4 Max.
 DXVK's overlay (`DXVK_HUD`, even `fps` alone) and the Vulkan thunk do not
 mix: the game closes about ten seconds after it starts, with no error in
 its log and no core dump. Either one alone runs. Tomb Raider: Underworld
-(Direct3D 9) shows it. A compatibility rule refuses the pair when the
+(Direct3D 9) showed it, before Veneer left the thunk off for 32-bit games.
+The host log reads `DrawIndex is not supported in MSL`: MoltenVK cannot
+compile a vertex shader that reads `gl_DrawID`, though Venus reports
+`shaderDrawParameters`. The guest then binds a pipeline the host never
+built, and its driver aborts. A compatibility rule refuses the pair when the
 thunk applies on this system, through the `hud_thunk` feature, which is in
 play when a game has both `hud=on` and `vulkan-thunk=on`.
 
@@ -464,7 +474,8 @@ Add game and Rescan; and a game page with Play, the compatibility verdicts,
 Runner, Display, Upscaling, render scale, HDR, and a collapsed Advanced
 section (resolution under gamescope, environment, game arguments,
 gamescope arguments, the frame rate overlay, and the Vulkan thunk where
-`venus.thunkAvailable` finds it). Choices save as they change.
+`venus.thunkAvailable` finds it and the game is not a 32-bit program).
+Choices save as they change.
 
 **Jobs:** the header's **Jobs** button (with the count of running jobs)
 slides a panel in from the right over 220 ms. It lists every job, running
