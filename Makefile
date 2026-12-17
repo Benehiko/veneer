@@ -53,7 +53,7 @@ bundle:
 
 VERSION ?=
 DIST ?= dist
-SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct)
+RELEASE_EPOCH ?= $(shell git log -1 --format=%ct)
 
 RELEASE_HOSTS ?= linux-x86_64 linux-aarch64
 PACKAGE_FORMATS ?= rpm deb archlinux
@@ -69,13 +69,19 @@ BUNDLE_HOST = $(or $(HOST),$(NATIVE_HOST))
 BUNDLE_VERSION ?= $(shell git describe --tags --dirty --always)
 BUNDLE_DIR = veneer-$(BUNDLE_VERSION)-$(BUNDLE_HOST)
 NATIVE_HOST := linux-$(patsubst arm64,aarch64,$(shell uname -m))
-REPRO_TAR = tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(SOURCE_DATE_EPOCH)
+REPRO_TAR = tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@$(RELEASE_EPOCH)
 
 CONTAINER ?= $(firstword $(foreach c,nerdctl podman docker,$(shell command -v $(c) 2>/dev/null)))
 COSIGN ?= $(if $(shell command -v cosign 2>/dev/null),cosign,$(if $(CONTAINER),$(CONTAINER) run --rm -it --network host \
 	--user 0:0 \
 	-e HOME=/tmp -v "$(CURDIR)/$(DIST)":/work -w /work \
 	ghcr.io/sigstore/cosign/cosign:latest))
+
+COSIGN_REMOTE ?= $(if $(SSH_CONNECTION),1)
+COSIGN_PORT ?= 8400
+COSIGN_FLAGS ?= $(if $(COSIGN_REMOTE),--oidc-redirect-url http://localhost:$(COSIGN_PORT)/auth/callback)
+COSIGN_ENV ?= $(if $(COSIGN_REMOTE),BROWSER=true)
+COSIGN_TUNNEL = ssh -L $(COSIGN_PORT):localhost:$(COSIGN_PORT) $(USER)@$(or $(word 3,$(SSH_CONNECTION)),<this-pc>)
 
 COSIGN_IDENTITY ?= 18033717+Benehiko@users.noreply.github.com
 COSIGN_ISSUER ?= https://github.com/login/oauth
@@ -117,6 +123,14 @@ release:
 		echo "  install one, or set COSIGN=<command>" >&2; \
 		exit 1; }
 	@echo "make release: $(VERSION)"
+	@if [ -n "$(COSIGN_REMOTE)" ]; then \
+		echo; \
+		echo "signing at the end needs a browser, and this is an SSH session."; \
+		echo "  cosign will wait for GitHub's login on localhost:$(COSIGN_PORT) here."; \
+		echo "  if this session did not start with -L $(COSIGN_PORT), stop now (Ctrl-C) and reconnect from the PC with the browser:"; \
+		echo "    $(COSIGN_TUNNEL)"; \
+		echo; \
+	fi
 	rm -rf $(DIST)
 	mkdir -p $(DIST)/symbols
 	zig build test -Doptimize=safe -Dversion=$(VERSION)
@@ -128,9 +142,14 @@ release:
 	rm -rf $(DIST)/symbols
 	cd $(DIST) && sha256sum *.tar.gz *.rpm *.deb *.pkg.tar.zst > SHA256SUMS
 	@echo
-	@echo "signing SHA256SUMS with cosign (a browser will open once)..."
-	cd $(DIST) && $(COSIGN) sign-blob --yes SHA256SUMS \
-		--bundle SHA256SUMS.sigstore.json
+	@if [ -n "$(COSIGN_REMOTE)" ]; then \
+		echo "signing SHA256SUMS with cosign. Open the URL it prints in the browser on the PC"; \
+		echo "  you connected from; the login comes back through the -L $(COSIGN_PORT) tunnel."; \
+	else \
+		echo "signing SHA256SUMS with cosign (a browser will open once)..."; \
+	fi
+	cd $(DIST) && $(COSIGN_ENV) $(COSIGN) sign-blob --yes SHA256SUMS \
+		--bundle SHA256SUMS.sigstore.json $(COSIGN_FLAGS)
 	@test -r $(DIST)/SHA256SUMS.sigstore.json || { \
 		echo "make release: the signature bundle is not readable by this account" >&2; \
 		echo "  the container wrote it as another user -- check $(DIST)/SHA256SUMS.sigstore.json" >&2; \

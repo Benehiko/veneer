@@ -37,6 +37,20 @@ GitHub. When GitHub asks which email to release, **choose the
 permanent transparency log, and it must match `COSIGN_IDENTITY` in the
 Makefile, or nobody can verify the download.
 
+**Over SSH**, the browser is on the PC you connected from. `make release`
+sees `SSH_CONNECTION` and has cosign wait for the login on a fixed port,
+`localhost:8400`, instead of opening a browser in the terminal. Connect with
+that port forwarded before you start; `make release` prints the command at
+the top:
+
+```sh
+ssh -L 8400:localhost:8400 you@release-pc
+```
+
+Open the URL cosign prints in your browser; GitHub's redirect comes back
+through the tunnel. `COSIGN_PORT=<port>` picks another port, `COSIGN_REMOTE=1`
+turns this on outside SSH and `COSIGN_REMOTE=` turns it off.
+
 A host `cosign` wins. Without one, `make release` runs the cosign image in
 the first of `nerdctl`, `podman` or `docker`; `COSIGN=<command>` overrides
 both. Keep `--user 0:0`, `-it` and `--network host` if you change it: the
@@ -94,7 +108,8 @@ trace instead of silent corruption.
 
 **Reproducible archives.** Names are sorted, owners are 0, every mtime is the
 last commit's time and gzip stores no timestamp, so the same tag gives the
-same bytes.
+same bytes. The Makefile reads that time as `RELEASE_EPOCH`, not
+`SOURCE_DATE_EPOCH`, which `nix develop` sets to 1980.
 
 **Split symbols.** `llvm-objcopy` moves the debug info out of `bin/veneer`
 and links the binary to `veneer-<host>.debug` by name and CRC. The
