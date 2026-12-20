@@ -5,6 +5,13 @@ What Veneer does, in the words of someone using it. Each release is on the
 takes its notes from the section that names the version, or from
 `## Unreleased`.
 
+## Unreleased
+
+- Steam games launch again after Steam's December 2026 client update.
+  Steam now keeps its app info in `appcache/appinfo/` as 256 smaller
+  files, and Veneer could no longer find any Steam game's executable
+  ("Veneer does not know this game's executable").
+
 ## v0.2.0
 
 - The Vulkan thunk stays off for 32-bit games, which FEX cannot thunk,

@@ -104,21 +104,45 @@ pub fn joinGamePath(arena: Allocator, install_dir: []const u8, relative: []const
 const Root = struct {
     path: []const u8,
     config: vdf.Object,
-    appinfo: ?appinfo.Reader,
+    appinfo: []const appinfo.Reader,
 
     fn load(arena: Allocator, io: Io, path: []const u8) !Root {
-        var root: Root = .{ .path = path, .config = .{}, .appinfo = null };
+        var root: Root = .{ .path = path, .config = .{}, .appinfo = &.{} };
         const config_path = try std.fs.path.join(arena, &.{ path, "config", "config.vdf" });
         if (Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(16 << 20))) |text| {
             root.config = vdf.parse(arena, text) catch .{};
         } else |_| {}
+        var readers: std.ArrayList(appinfo.Reader) = .empty;
+        try loadShards(arena, io, path, &readers);
         const info_path = try std.fs.path.join(arena, &.{ path, "appcache", "appinfo.vdf" });
         if (Io.Dir.cwd().readFileAlloc(io, info_path, arena, .limited(1 << 30))) |bytes| {
-            root.appinfo = appinfo.Reader.init(arena, bytes) catch null;
+            if (appinfo.Reader.init(arena, bytes)) |r| try readers.append(arena, r) else |_| {}
         } else |_| {}
+        root.appinfo = readers.items;
         return root;
     }
+
+    fn info(self: Root, arena: Allocator, app_id: u32) ?vdf.Object {
+        for (self.appinfo) |r| {
+            if (r.find(arena, app_id) catch null) |found| return found;
+        }
+        return null;
+    }
 };
+
+fn loadShards(arena: Allocator, io: Io, root: []const u8, readers: *std.ArrayList(appinfo.Reader)) !void {
+    const path = try std.fs.path.join(arena, &.{ root, "appcache", "appinfo" });
+    var dir = Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    var it = dir.iterate();
+    while (it.next(io) catch null) |entry| {
+        if (entry.kind == .directory) continue;
+        if (!std.mem.startsWith(u8, entry.name, "appinfo_") or !std.mem.endsWith(u8, entry.name, ".vdf")) continue;
+        const bytes = dir.readFileAlloc(io, entry.name, arena, .limited(1 << 30)) catch continue;
+        const reader = appinfo.Reader.init(arena, bytes) catch continue;
+        try readers.append(arena, reader);
+    }
+}
 
 pub const Location = struct {
     root: []const u8,
@@ -187,7 +211,7 @@ fn scanLibrary(
         if (!m.installed or seen.contains(m.app_id)) continue;
         const app_num = std.fmt.parseInt(u32, m.app_id, 10) catch continue;
 
-        const info: ?vdf.Object = if (root.appinfo) |r| (r.find(arena, app_num) catch null) else null;
+        const info = root.info(arena, app_num);
         const common: vdf.Object = if (info) |i| i.object("common") orelse .{} else .{};
         if (!isPlayable(if (info != null) common.string("type") else null, m.name)) continue;
 

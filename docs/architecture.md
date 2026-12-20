@@ -40,7 +40,7 @@ of the launch tests. `execute` spawns the result and logs it.
 | `src/main.zig`, `src/cli.zig`, `src/commands.zig` | entry point, argument parsing, one function per command |
 | `src/paths.zig` | XDG directories |
 | `src/library/vdf.zig` | text VDF/ACF parser |
-| `src/library/appinfo.zig` | Steam's binary `appcache/appinfo.vdf` (v27–v29): names, app types, launch entries |
+| `src/library/appinfo.zig` | Steam's binary app info: the 256 shards in `appcache/appinfo/appinfo_XX.vdf` (v42), or the older single `appcache/appinfo.vdf` (v27–v29): names, app types, launch entries |
 | `src/library/steam.zig` | Steam roots, `libraryfolders.vdf`, app manifests, compat-tool mapping, cover art |
 | `src/library/heroic.zig` | games installed through Heroic: its stores' lists, per-game settings and cached cover art |
 | `src/library/manual.zig` | games the player adds, in `library.zon` |
@@ -107,7 +107,7 @@ dependency.
   `steamapps/libraryfolders.vdf` lists its libraries; libraries named twice
   are scanned once.
 - **Games:** every `appmanifest_*.acf` whose `StateFlags` has the installed
-  bit. `appinfo.vdf` supplies the name, the app type (only games,
+  bit. Steam's app info supplies the name, the app type (only games,
   applications, demos and betas are listed) and the launch entry for the
   platform, skipping beta-branch entries. An entry that is a launcher URL,
   such as EA's `steam2ea://launchgame/<appid>?…` or `link2ea://…`, is kept
