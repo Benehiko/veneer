@@ -950,11 +950,11 @@ fn launchWorker(app: *App, id: []u8, job: ?jobs.Job) void {
         return app.post("{s}: {s}", .{ game.name, why });
     };
     const log_path = launcher.logPath(a, app.env, game.id) catch return endJob(job, false, "no log path", .{});
-    if (game.source == .steam) {
+    if (game.steam) |s| {
         if (app.env.get("HOME")) |home| {
-            if (!steam_client.running(app.io, home)) {
-                jobs.step(job, .waiting_for_steam, "Steam games need the client for their DRM");
-                steam_client.ensureRunning(app.io, home) catch |err| {
+            if (!steam_client.ready(app.io, home, s.root)) {
+                jobs.step(job, .waiting_for_steam, "Steam games need the client, signed in, for their DRM");
+                steam_client.ensureRunning(app.io, home, s.root) catch |err| {
                     const why = compose.explain(err) orelse @errorName(err);
                     endJob(job, false, "{s}", .{why});
                     return app.post("{s}: {s}", .{ game.name, why });
