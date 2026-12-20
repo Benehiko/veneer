@@ -15,17 +15,27 @@ pub const Version = enum(u32) {
     v27 = 0x07564427,
     v28 = 0x07564428,
     v29 = 0x07564429,
+    v42 = 0x0756442A,
 };
+
+const shard_header_len = 44;
+const shard_entry_min = 12;
+const blob_hash_len = 20;
 
 pub const Reader = struct {
     bytes: []const u8,
     version: Version,
     strings: []const []const u8,
     first_entry: usize,
+    entries: usize = 0,
+    entry_len: usize = 0,
+    data: usize = 0,
+    data_end: usize = 0,
 
     pub fn init(arena: Allocator, bytes: []const u8) Error!Reader {
         if (bytes.len < 8) return error.Truncated;
         const version = std.enums.fromInt(Version, readInt(u32, bytes, 0)) orelse return error.BadMagic;
+        if (version == .v42) return initShard(arena, bytes);
         var r: Reader = .{ .bytes = bytes, .version = version, .strings = &.{}, .first_entry = 8 };
         if (version == .v29) {
             if (bytes.len < 16) return error.Truncated;
@@ -36,7 +46,30 @@ pub const Reader = struct {
         return r;
     }
 
+    fn initShard(arena: Allocator, bytes: []const u8) Error!Reader {
+        if (bytes.len < shard_header_len) return error.Truncated;
+        const entries = readInt(u32, bytes, 16);
+        const index_len = readInt(u32, bytes, 20);
+        const entry_len: usize = if (entries == 0) 0 else index_len / entries;
+        if (entries > 0 and (index_len % entries != 0 or entry_len < shard_entry_min)) return error.Truncated;
+        const strings_at = try span(shard_header_len, index_len);
+        const data_at = try span(strings_at, readInt(u32, bytes, 28));
+        const data_end = try span(data_at, readInt(u32, bytes, 32));
+        if (data_end > bytes.len) return error.Truncated;
+        return .{
+            .bytes = bytes,
+            .version = .v42,
+            .strings = try readStrings(arena, bytes, strings_at, readInt(u32, bytes, 24), data_at),
+            .first_entry = shard_header_len,
+            .entries = entries,
+            .entry_len = entry_len,
+            .data = data_at,
+            .data_end = data_end,
+        };
+    }
+
     pub fn find(self: Reader, arena: Allocator, app_id: u32) Error!?vdf.Object {
+        if (self.version == .v42) return self.findIndexed(arena, app_id);
         var pos = self.first_entry;
         while (pos + 8 <= self.bytes.len) {
             const id = readInt(u32, self.bytes, pos);
@@ -56,11 +89,33 @@ pub const Reader = struct {
         return null;
     }
 
+    fn findIndexed(self: Reader, arena: Allocator, app_id: u32) Error!?vdf.Object {
+        const limit = @min(self.data_end, self.bytes.len);
+        for (0..self.entries) |i| {
+            const at = self.first_entry + i * self.entry_len;
+            if (at + shard_entry_min > self.bytes.len) return error.Truncated;
+            if (readInt(u32, self.bytes, at) != app_id) continue;
+            const body = try span(self.data, readInt(u32, self.bytes, at + 4));
+            const end = try span(body, readInt(u32, self.bytes, at + 8));
+            if (end > limit) return error.Truncated;
+            var pos = body + self.headerLen();
+            if (pos > end) return error.Truncated;
+            const root = try self.object(arena, &pos, end, 0);
+            return root.object("appinfo") orelse root;
+        }
+        return null;
+    }
+
     fn headerLen(self: Reader) usize {
         return switch (self.version) {
             .v27 => 40,
             .v28, .v29 => 60,
+            .v42 => blob_hash_len,
         };
+    }
+
+    fn keysIndexed(self: Reader) bool {
+        return self.version == .v29 or self.version == .v42;
     }
 
     fn object(self: Reader, arena: Allocator, pos: *usize, end: usize, depth: usize) Error!vdf.Object {
@@ -88,7 +143,7 @@ pub const Reader = struct {
     }
 
     fn key(self: Reader, pos: *usize, end: usize) Error![]const u8 {
-        if (self.version != .v29) return cString(self.bytes, pos, end);
+        if (!self.keysIndexed()) return cString(self.bytes, pos, end);
         if (pos.* + 4 > end) return error.Truncated;
         const index = readInt(u32, self.bytes, pos.*);
         pos.* += 4;
@@ -112,13 +167,20 @@ pub const Reader = struct {
 };
 
 fn readStringTable(arena: Allocator, bytes: []const u8, offset: usize) Error![]const []const u8 {
-    if (offset + 4 > bytes.len) return error.Truncated;
-    const count = readInt(u32, bytes, offset);
-    if (count > bytes.len) return error.Truncated;
+    if (offset > bytes.len or bytes.len - offset < 4) return error.Truncated;
+    return readStrings(arena, bytes, offset + 4, readInt(u32, bytes, offset), bytes.len);
+}
+
+fn readStrings(arena: Allocator, bytes: []const u8, start: usize, count: u32, end: usize) Error![]const []const u8 {
+    if (start > end or count > end - start) return error.Truncated;
     const out = try arena.alloc([]const u8, count);
-    var pos = offset + 4;
-    for (out) |*s| s.* = try cString(bytes, &pos, bytes.len);
+    var pos = start;
+    for (out) |*s| s.* = try cString(bytes, &pos, end);
     return out;
+}
+
+fn span(start: usize, len: u32) Error!usize {
+    return std.math.add(usize, start, len) catch error.Truncated;
 }
 
 fn cString(bytes: []const u8, pos: *usize, end: usize) Error![]const u8 {
@@ -226,28 +288,7 @@ const Builder = struct {
 
 fn sampleFile(a: Allocator, v29: bool) ![]const u8 {
     var kv: Builder = .{ .a = a, .v29 = v29 };
-    try kv.open("appinfo");
-    try kv.str("appid", "1245620");
-    try kv.open("common");
-    try kv.str("name", "ELDEN RING");
-    try kv.str("type", "Game");
-    try kv.out.append(a, 0x02);
-    try kv.key("metacritic_score");
-    try kv.int(i32, 90);
-    try kv.close();
-    try kv.open("config");
-    try kv.open("launch");
-    try kv.open("0");
-    try kv.str("executable", "Game\\start_protected_game.exe");
-    try kv.str("type", "default");
-    try kv.open("config");
-    try kv.str("oslist", "windows");
-    try kv.close();
-    try kv.close();
-    try kv.close();
-    try kv.close();
-    try kv.close();
-    try kv.close();
+    try eldenRing(&kv);
 
     var file: Builder = .{ .a = a, .v29 = false };
     try file.int(u32, if (v29) @backingInt(Version.v29) else @backingInt(Version.v28));
@@ -277,6 +318,73 @@ fn sampleFile(a: Allocator, v29: bool) ![]const u8 {
     return file.out.items;
 }
 
+fn sampleShard(a: Allocator) ![]const u8 {
+    var kv: Builder = .{ .a = a, .v29 = true };
+    try kv.out.appendNTimes(a, 0xBB, blob_hash_len);
+    try kv.open("appinfo");
+    try kv.str("appid", "570");
+    try kv.close();
+    try kv.close();
+    const first_len: u32 = @intCast(kv.out.items.len);
+    try kv.out.appendNTimes(a, 0xCC, blob_hash_len);
+    try eldenRing(&kv);
+    const blobs = kv.out.items;
+
+    var strings: std.ArrayList(u8) = .empty;
+    for (kv.strings.items) |s| {
+        try strings.appendSlice(a, s);
+        try strings.append(a, 0);
+    }
+
+    const entry_len = 80;
+    var file: Builder = .{ .a = a, .v29 = false };
+    try file.int(u32, @backingInt(Version.v42));
+    try file.int(u32, 1);
+    try file.int(u32, 0xd3);
+    try file.int(u32, 256);
+    try file.int(u32, 2);
+    try file.int(u32, 2 * entry_len);
+    try file.int(u32, @intCast(kv.strings.items.len));
+    try file.int(u32, @intCast(strings.items.len));
+    try file.int(u32, @intCast(blobs.len));
+    try file.int(u64, 0);
+    const index = [_][3]u32{ .{ 570, 0, first_len }, .{ 1245620, first_len, @intCast(blobs.len - first_len) } };
+    for (index) |entry| {
+        for (entry) |v| try file.int(u32, v);
+        try file.int(u32, 64);
+        try file.out.appendNTimes(a, 0, entry_len - 16);
+    }
+    try file.out.appendSlice(a, strings.items);
+    try file.out.appendSlice(a, blobs);
+    return file.out.items;
+}
+
+fn eldenRing(kv: *Builder) !void {
+    const a = kv.a;
+    try kv.open("appinfo");
+    try kv.str("appid", "1245620");
+    try kv.open("common");
+    try kv.str("name", "ELDEN RING");
+    try kv.str("type", "Game");
+    try kv.out.append(a, 0x02);
+    try kv.key("metacritic_score");
+    try kv.int(i32, 90);
+    try kv.close();
+    try kv.open("config");
+    try kv.open("launch");
+    try kv.open("0");
+    try kv.str("executable", "Game\\start_protected_game.exe");
+    try kv.str("type", "default");
+    try kv.open("config");
+    try kv.str("oslist", "windows");
+    try kv.close();
+    try kv.close();
+    try kv.close();
+    try kv.close();
+    try kv.close();
+    try kv.close();
+}
+
 test "an app is found past other entries, in both key encodings" {
     for ([_]bool{ false, true }) |v29| {
         var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -304,6 +412,35 @@ test "a truncated or foreign file is an error, never a read past the end" {
         if (cut.find(a, 1245620)) |found| {
             if (found) |info| try testing.expectEqualStrings("ELDEN RING", info.object("common").?.string("name").?);
         } else |_| {}
+    }
+}
+
+test "a shard of Steam's appinfo folder finds each app through its index" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const bytes = try sampleShard(a);
+    const reader = try Reader.init(a, bytes);
+    const info = (try reader.find(a, 1245620)).?;
+    try testing.expectEqualStrings("ELDEN RING", info.object("common").?.string("name").?);
+    try testing.expectEqualStrings("Game\\start_protected_game.exe", launchFor(info, .windows).?.executable);
+    try testing.expectEqualStrings("570", (try reader.find(a, 570)).?.string("appid").?);
+    try testing.expect(try reader.find(a, 730) == null);
+}
+
+test "a truncated shard is an error, never a read past the end" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const bytes = try sampleShard(a);
+    for (0..bytes.len) |len| {
+        _ = Reader.init(a, bytes[0..len]) catch continue;
+        return error.TestUnexpectedResult;
+    }
+    var cut = try Reader.init(a, bytes);
+    for (0..bytes.len) |len| {
+        cut.bytes = bytes[0..len];
+        _ = cut.find(a, 1245620) catch continue;
     }
 }
 
