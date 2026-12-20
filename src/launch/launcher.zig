@@ -80,8 +80,8 @@ pub fn setupLogPath(arena: Allocator, log_path: []const u8) Allocator.Error![]co
 }
 
 pub fn start(gpa: Allocator, io: Io, env: *const Environ.Map, game: Game, prepared: Prepared, log_path: []const u8, job: ?jobs.Job) !std.process.Child.Term {
-    if (game.source == .steam) {
-        if (env.get("HOME")) |home| try steam_client.ensureRunning(io, home);
+    if (game.steam) |s| {
+        if (env.get("HOME")) |home| try steam_client.ensureRunning(io, home, s.root);
     }
     if (prepared.setup) |setup| {
         const setup_log = try setupLogPath(gpa, log_path);

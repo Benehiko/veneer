@@ -11,6 +11,9 @@ takes its notes from the section that names the version, or from
   Steam now keeps its app info in `appcache/appinfo/` as 256 smaller
   files, and Veneer could no longer find any Steam game's executable
   ("Veneer does not know this game's executable").
+- When Veneer starts Steam for a game, it waits until Steam has finished
+  updating and signed in, so the game no longer reports you signed out.
+  If Steam is reconnecting, Veneer waits for that too.
 
 ## v0.2.0
 

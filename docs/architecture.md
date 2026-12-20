@@ -157,9 +157,14 @@ runtime is not installed, Veneer warns and runs Proton without it. Veneer also s
 both `gameoverlayrenderer.so` builds in `LD_PRELOAD` (after any the player
 already has), `SteamOverlayGameId`, and
 `ENABLE_VK_LAYER_VALVE_steam_overlay_1=1` for Steam's Vulkan overlay layer. Games you add get a prefix under
-`$XDG_DATA_HOME/veneer/prefixes`. Steam games need the client for their DRM,
-so Veneer starts `steam -silent` first if `~/.steam/steam.pid` names no
-running Steam. `veneer install-proton` and the window's button send
+`$XDG_DATA_HOME/veneer/prefixes`. Steam games need the client, signed in,
+for their DRM, so Veneer starts `steam -silent` first if `~/.steam/steam.pid`
+names no running Steam. It then waits, up to 3 minutes, until a line Steam
+adds to `logs/connection_log.txt` reports `Logged On`, since Steam may
+update itself first and a game started before sign-in reports you signed
+out. If Steam is already running but its last state is not `Logged On`, as
+while it reconnects, Veneer waits up to a minute. Past either limit it warns
+and starts the game anyway, which keeps offline mode working. `veneer install-proton` and the window's button send
 `steam://install/1493710` (Proton Experimental) to Steam, then follow the
 install every two seconds through `appmanifest_1493710.acf` in any
 library: `BytesDownloaded` of `BytesToDownload` while it downloads,
